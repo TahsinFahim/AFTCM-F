@@ -448,14 +448,6 @@ function Inbox() {
         })}
       </div>
       <form className="composer" onSubmit={send}>
-        <div className="composer-heading">
-          <span className="composer-mode"><span className="nav-mark mark-inbox" aria-hidden="true" />Reply</span>
-          <select aria-label="Quick replies" value="" disabled={quickRepliesDisabled || !quickReplies.length}
-            onChange={event => insertQuickReply(quickReplies.find(item => item.shortcut === event.target.value)?.body ?? '')}>
-            <option value="">{quickRepliesError ? 'Quick replies unavailable' : 'Quick Replies'}</option>
-            {quickReplies.map(item => <option key={item.shortcut} value={item.shortcut}>{item.shortcut} — {item.label}</option>)}
-          </select>
-        </div>
         {quoted && <div className="composer-quote">
           <QuotePreview message={quoted} contactName={selected?.contactName} />
           <button type="button" className="secondary" disabled={sending} onClick={() => chooseQuote()}>Remove quote</button>
@@ -487,6 +479,11 @@ function Inbox() {
               <VoiceRecorder key={contact} disabled={!canReply || sending} onBusy={setRecording}
                 onError={message => setSendError({ contact, message })}
                 onFile={(file, voice) => setAttachment({ contact, file, id: crypto.randomUUID(), recorded: true, voice })} />
+              <select className="composer-quick-replies" aria-label="Quick replies" value="" disabled={quickRepliesDisabled || !quickReplies.length}
+                onChange={event => insertQuickReply(quickReplies.find(item => item.shortcut === event.target.value)?.body ?? '')}>
+                <option value="">{quickRepliesError ? 'Quick replies unavailable' : 'Quick Replies'}</option>
+                {quickReplies.map(item => <option key={item.shortcut} value={item.shortcut}>{item.shortcut} — {item.label}</option>)}
+              </select>
               <div className="quick-reply-shortcuts" aria-label="Quick reply shortcuts">
                 {quickReplies.slice(0, 3).map(item => <button key={item.shortcut} type="button" disabled={quickRepliesDisabled} onClick={() => insertQuickReply(item.body)}>
                   <span>{item.shortcut}</span>{item.label}
