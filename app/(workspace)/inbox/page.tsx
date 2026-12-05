@@ -6,6 +6,13 @@ import { type FormEvent, Suspense, useEffect, useRef, useState } from 'react';
 import { api, errorMessage, initials, type Chat } from '../../client';
 
 type Message = { id: string; incoming: boolean; body: string; status: string; createdAt: string; sender?: { name: string } };
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+
+function activityLabel(value: string) {
+  const date = new Date(value);
+  return date.toDateString() === new Date().toDateString() ? timeFormat.format(date) : dateFormat.format(date);
+}
 
 function Inbox() {
   const contact = useSearchParams().get('contact') ?? '';
@@ -73,11 +80,13 @@ function Inbox() {
 
   return <div className={contact ? 'inbox has-contact' : 'inbox'}>
     <aside className="conversation-list">
-      <header><h1>Inbox</h1><input type="search" aria-label="Search conversations" placeholder="Search conversations" value={search} onChange={event => setSearch(event.target.value)} /></header>
+      <header><div className="inbox-title"><h1>Inbox</h1>{chats && <span aria-label={chats.length + ' conversations'}>{chats.length}</span>}</div>
+        <input type="search" aria-label="Search conversations" placeholder="Search by name, number or message" value={search} onChange={event => setSearch(event.target.value)} /></header>
       <ul>{filtered?.map(chat => <li key={chat.contact}>
         <Link href={'/inbox?contact=' + encodeURIComponent(chat.contact)} scroll={false} aria-current={contact === chat.contact ? 'true' : undefined}>
           <span className="avatar" aria-hidden="true">{initials(chat.contactName || chat.contact).slice(0, 2)}</span>
-          <span className="conversation-preview"><strong>{chat.contactName || chat.contact}</strong><small>{chat.body}</small></span>
+          <span className="conversation-preview"><span className="conversation-summary"><strong>{chat.contactName || chat.contact}</strong>
+            <time dateTime={chat.createdAt}>{activityLabel(chat.createdAt)}</time></span><small>{chat.body}</small></span>
         </Link>
       </li>)}</ul>
       {refreshError && <p className="error list-status" role="alert">{refreshError}</p>}
@@ -86,18 +95,26 @@ function Inbox() {
     {contact ? <section className="chat" aria-label="Conversation">
       <header>
         <Link className="back-link" href="/inbox">Back to inbox</Link>
+        <span className="avatar chat-avatar" aria-hidden="true">{initials(selected?.contactName || contact)}</span>
         <div><h2>{selected?.contactName || contact}</h2>{selected?.contactName && <small>{contact}</small>}</div>
       </header>
       <div className="messages" ref={viewport}>
         {!threadLoaded && <p role="status">{refreshError || 'Loading conversation…'}</p>}
         {threadLoaded && !messages.length && <p className="muted">No messages available.</p>}
-        {messages.map(message => <article className={message.incoming ? 'incoming' : 'outgoing'} key={message.id}>
-          <div>{message.body}</div>
-          <small>{[message.sender?.name, new Date(message.createdAt).toLocaleString(), !message.incoming && message.status].filter(Boolean).join(' · ')}</small>
-        </article>)}
+        {messages.map((message, index) => {
+          const timestamp = new Date(message.createdAt);
+          const isNewDay = index === 0 || timestamp.toDateString() !== new Date(messages[index - 1].createdAt).toDateString();
+          return <div className="message-row" key={message.id}>
+            {isNewDay && <div className="message-date">{timestamp.toDateString() === new Date().toDateString() ? 'Today' : dateFormat.format(timestamp)}</div>}
+            <article className={message.incoming ? 'incoming' : 'outgoing'}>
+              <div>{message.body}</div>
+              <small>{[message.sender?.name, timeFormat.format(timestamp), !message.incoming && message.status].filter(Boolean).join(' · ')}</small>
+            </article>
+          </div>;
+        })}
       </div>
       <form className="composer" onSubmit={send}>
-        <label>Reply<textarea value={reply} maxLength={4096} disabled={!canReply || sending} onChange={event => setDraft({ contact, text: event.target.value })} /></label>
+        <label><span className="sr-only">Reply</span><textarea placeholder="Write a reply…" rows={1} value={reply} maxLength={4096} disabled={!canReply || sending} onChange={event => setDraft({ contact, text: event.target.value })} /></label>
         <button disabled={!canReply || sending || !reply.trim()}>{sending ? 'Sending…' : 'Send reply'}</button>
         {threadLoaded && !canReply && <small>A new customer message opens the 24-hour text reply window.</small>}
         {sendError.contact === contact && sendError.message && <small className="error" role="alert">{sendError.message}</small>}

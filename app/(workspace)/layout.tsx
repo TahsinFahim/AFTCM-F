@@ -6,10 +6,10 @@ import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from
 import { api, ApiError, errorMessage, initials, type User } from '../client';
 
 const pages = [
-  { href: '/inbox', label: 'Inbox', admin: false },
-  { href: '/users', label: 'Users', admin: false },
-  { href: '/team', label: 'Team', admin: true },
-  { href: '/reports', label: 'Reports', admin: true }
+  { href: '/inbox', label: 'Inbox', mark: 'inbox', admin: false },
+  { href: '/users', label: 'Users', mark: 'users', admin: false },
+  { href: '/team', label: 'Team', mark: 'team', admin: true },
+  { href: '/reports', label: 'Reports', mark: 'reports', admin: true }
 ];
 
 export default function WorkspaceLayout({ children }: { children: ReactNode }) {
@@ -77,15 +77,15 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
 
   return <div className="dashboard">
     <aside className="navigation">
-      <Link className="brand" href="/inbox"><span className="brand-mark" aria-hidden="true">O</span><span>Onehaatbd<small>WhatsApp Inbox</small></span></Link>
+      <Link className="brand" href="/inbox" aria-label="Onehaatbd Inbox"><span className="brand-mark" aria-hidden="true">O</span></Link>
       <nav aria-label="Workspace">
         {pages.filter(page => user.admin || !page.admin).map(page =>
-          <Link key={page.href} href={page.href} aria-current={path === page.href ? 'page' : undefined}>{page.label}</Link>)}
+          <Link key={page.href} href={page.href} aria-current={path === page.href ? 'page' : undefined}>
+            <span className={'nav-mark mark-' + page.mark} aria-hidden="true" />{page.label}
+          </Link>)}
       </nav>
       <div className="account">
-        <div className="account-row"><span className="avatar" aria-hidden="true">{initials(user.name)}</span>
-          <div><strong>{user.name}</strong><small>{user.admin ? 'Administrator' : 'Agent'}</small></div>
-        </div>
+        <span className="avatar" title={user.name} aria-label={user.name}>{initials(user.name)}</span>
         <button className="secondary" disabled={busy} onClick={() => void signOut()}>Sign out</button>
       </div>
     </aside>
