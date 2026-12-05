@@ -1,4 +1,4 @@
-import Loader from './loader';
+import Loader from '../components/loader';
 
 export default function Loading() {
   return <Loader label="Loading page…" variant="screen" />;

@@ -1,9 +1,9 @@
-﻿'use client';
+'use client';
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api, errorMessage, initials, type Chat } from '../../client';
-import Loader from '../../loader';
+import Loader from '../../../components/loader';
 
 export default function UsersPage() {
   const [contacts, setContacts] = useState<Chat[]>();

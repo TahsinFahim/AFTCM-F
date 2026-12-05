@@ -1,10 +1,10 @@
-﻿'use client';
+'use client';
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { api, ApiError, errorMessage, initials, WorkspaceUser, type User } from '../client';
-import Loader from '../loader';
+import Loader from '../../components/loader';
 
 const pages = [
   { href: '/inbox', label: 'Inbox', mark: 'inbox', admin: false },

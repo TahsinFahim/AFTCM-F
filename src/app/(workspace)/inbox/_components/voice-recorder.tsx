@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import Loader from '../../loader';
+import Loader from '../../../../components/loader';
 
 export const maxAttachmentBytes = 4_000_000;
 const formats = [

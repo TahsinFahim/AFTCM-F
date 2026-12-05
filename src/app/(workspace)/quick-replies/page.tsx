@@ -2,7 +2,7 @@
 
 import { type FormEvent, useEffect, useState } from 'react';
 import { api, errorMessage, type QuickReply } from '../../client';
-import Loader from '../../loader';
+import Loader from '../../../components/loader';
 
 export default function QuickRepliesPage() {
   const [replies, setReplies] = useState<QuickReply[]>();

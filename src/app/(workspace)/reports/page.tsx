@@ -1,8 +1,8 @@
-﻿'use client';
+'use client';
 
 import { type FormEvent, useEffect, useState } from 'react';
 import { api, errorMessage } from '../../client';
-import Loader from '../../loader';
+import Loader from '../../../components/loader';
 
 type Report = {
   summary: { incoming: number; outgoing: number; delivered: number; failed: number };

@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { api, errorMessage, type Chat, type ChatWorkflow, type User } from '../../client';
-import Loader from '../../loader';
+import { api, errorMessage, type Chat, type ChatWorkflow, type User } from '../../../client';
+import Loader from '../../../../components/loader';
 
 type Action = 'claim' | 'assign' | 'resolve' | 'reopen';
 

@@ -1,8 +1,8 @@
-﻿'use client';
+'use client';
 
 import { type FormEvent, useEffect, useState } from 'react';
 import { api, errorMessage, initials, type User } from '../../client';
-import Loader from '../../loader';
+import Loader from '../../../components/loader';
 
 export default function TeamPage() {
   const [members, setMembers] = useState<User[]>();

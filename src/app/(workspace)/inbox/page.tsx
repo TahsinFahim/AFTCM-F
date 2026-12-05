@@ -4,9 +4,9 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { type FormEvent, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { api, errorMessage, WorkspaceUser, type Chat, type QuickReply } from '../../client';
-import Loader from '../../loader';
-import VoiceRecorder, { maxAttachmentBytes } from './voice-recorder';
-import ChatWorkflowControls from './chat-workflow';
+import Loader from '../../../components/loader';
+import VoiceRecorder, { maxAttachmentBytes } from './_components/voice-recorder';
+import ChatWorkflowControls from './_components/chat-workflow';
 
 type Attachment = { kind: 'image' | 'document' | 'video'; filename?: string | null; available: boolean };
 type Quote = { id: string; incoming: boolean; body: string; contactName?: string | null; attachmentFilename?: string | null; sender?: { name: string } | null };
