@@ -134,7 +134,7 @@ function Inbox() {
   const canReply = Boolean(selected && user && replyWindowOpen && !selected.resolvedAt &&
     (user.admin || selected.assignedToId === user.id));
   const unreadChats = chats?.filter(chat => !chat.resolvedAt && (chat.unreadCount ?? 0) > 0).length ?? 0;
-  const assignedUnreadCount = assignedChats?.reduce((total, chat) => total + (chat.unreadCount ?? 0), 0) ?? 0;
+  const assignedUnreadChats = assignedChats?.filter(chat => (chat.unreadCount ?? 0) > 0).length ?? 0;
   const openChats = chats?.filter(chat => !chat.resolvedAt) ?? [];
   const filterCounts: Partial<Record<InboxFilter, number>> = {
     Mine: openChats.filter(chat => chat.assignedToId === user?.id).length,
@@ -330,7 +330,7 @@ function Inbox() {
         <div className="inbox-filters inbox-filters--secondary" role="group" aria-label="More conversation filters">
           {inboxFilters.slice(3).filter(name => name !== 'All Assigned' || user?.admin).map(name => <button key={name} type="button" aria-pressed={filter === name} onClick={() => setFilter(name)}>
             {name}{name === 'Unread' && unreadChats > 0 && ` (${unreadChats})`}
-            {name === 'All Assigned' && assignedUnreadCount > 0 && ` (${assignedUnreadCount})`}
+            {name === 'All Assigned' && assignedUnreadChats > 0 && ` (${assignedUnreadChats})`}
           </button>)}
         </div>
       </header>
