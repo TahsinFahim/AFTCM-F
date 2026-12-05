@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { type FormEvent, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { api, errorMessage, initials, WorkspaceUser, type Chat } from '../../client';
 import Loader from '../../loader';
+import VoiceRecorder, { maxAttachmentBytes } from './voice-recorder';
 
 type Message = { id: string; incoming: boolean; body: string; status: string; createdAt: string; audioAvailable?: boolean; sender?: { name: string } };
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -64,7 +65,8 @@ function Inbox() {
   const [thread, setThread] = useState<{ contact: string; messages: Message[] }>();
   const [search, setSearch] = useState('');
   const [draft, setDraft] = useState({ contact: '', text: '' });
-  const [attachment, setAttachment] = useState<{ contact: string; file: File; id: string }>();
+  const [attachment, setAttachment] = useState<{ contact: string; file: File; id: string; recorded?: boolean; voice?: boolean }>();
+  const [recording, setRecording] = useState(false);
   const [sending, setSending] = useState(false);
   const [refreshError, setRefreshError] = useState('');
   const [sendError, setSendError] = useState({ contact: '', message: '' });
@@ -134,7 +136,7 @@ function Inbox() {
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (sending || !canReply || (!picked && !reply.trim())) return;
+    if (sending || recording || !canReply || (!picked && !reply.trim())) return;
     setSending(true);
     setSendError({ contact, message: '' });
     if (picked) {
@@ -142,6 +144,7 @@ function Inbox() {
         const payload = new FormData();
         payload.set('id', picked.id);
         payload.set('file', picked.file);
+        if (picked.voice) payload.set('voice', 'true');
         const result = await api<{ status: string }>('chats/' + encodeURIComponent(contact) + '/attachment', 'POST', payload);
         if (result.status === 'failed') {
           const id = crypto.randomUUID();
@@ -211,19 +214,19 @@ function Inbox() {
       <form className="composer" onSubmit={send}>
         <div className="composer-fields">
           {picked ? <div className="attachment-preview">
-            <div><strong>{picked.file.name}</strong><small>{(picked.file.size / 1_000_000).toFixed(2)} MB</small></div>
+            <div><strong>{picked.recorded ? 'Voice recording' : picked.file.name}</strong><small>{(picked.file.size / 1_000_000).toFixed(2)} MB</small></div>
             <button type="button" className="secondary" disabled={sending} onClick={() => setAttachment(undefined)}>Remove</button>
             <AttachmentPreview key={picked.id} file={picked.file} />
-          </div> : <label><span className="sr-only">Reply</span><textarea placeholder="Write a reply…" rows={1} value={reply} maxLength={4096} disabled={!canReply || sending} onChange={event => setDraft({ contact, text: event.target.value })} /></label>}
-          {!picked && <label className="attachment-picker">
-            <input className="sr-only" type="file" disabled={!canReply || sending}
+          </div> : <label><span className="sr-only">Reply</span><textarea placeholder="Write a reply…" rows={1} value={reply} maxLength={4096} disabled={!canReply || sending || recording} onChange={event => setDraft({ contact, text: event.target.value })} /></label>}
+          {!picked && <div className="composer-tools"><label className="attachment-picker">
+            <input className="sr-only" type="file" disabled={!canReply || sending || recording}
               accept={Object.keys(attachmentMimes).map(ext => '.' + ext).join(',')} onChange={event => {
                 const file = event.currentTarget.files?.[0];
                 event.currentTarget.value = '';
                 if (!file) return;
                 const extension = file.name.split('.').at(-1)?.toLowerCase() ?? '';
                 const type = attachmentMimes[extension];
-                if (!type || !file.size || file.size > 4_000_000) {
+                if (!type || !file.size || file.size > maxAttachmentBytes) {
                   setSendError({ contact, message: 'Choose a JPG, PNG, PDF, MP3, OGG, M4A or MP4 file up to 4 MB.' });
                   return;
                 }
@@ -231,9 +234,15 @@ function Inbox() {
                 setAttachment({ contact, id: crypto.randomUUID(), file: new File([file], file.name, { type }) });
               }} />
             <span>Attach file</span>
-          </label>}
+          </label>
+            <VoiceRecorder key={contact} disabled={!canReply || sending} onBusy={setRecording}
+              onError={message => setSendError({ contact, message })}
+              onFile={(file, voice) => setAttachment({ contact, file, id: crypto.randomUUID(), recorded: true, voice })} />
+          </div>}
         </div>
-        <button disabled={!canReply || sending || (!picked && !reply.trim())}>{sending ? <Loader label="Sending…" variant="inline" /> : picked ? 'Send file' : 'Send reply'}</button>
+        <button disabled={!canReply || sending || recording || (!picked && !reply.trim())}>
+          {sending ? <Loader label="Sending…" variant="inline" /> : picked?.recorded ? 'Send voice' : picked ? 'Send file' : 'Send reply'}
+        </button>
         {threadLoaded && !canReply && <small>A new customer message opens the 24-hour reply window.</small>}
         {sendError.contact === contact && sendError.message && <small className="error" role="alert">{sendError.message}</small>}
       </form>
