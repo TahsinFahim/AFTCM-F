@@ -7,7 +7,9 @@ import { api, errorMessage, initials, WorkspaceUser, type Chat } from '../../cli
 import Loader from '../../loader';
 import VoiceRecorder, { maxAttachmentBytes } from './voice-recorder';
 
-type Message = { id: string; incoming: boolean; body: string; status: string; createdAt: string; audioAvailable?: boolean; sender?: { name: string } };
+type Attachment = { kind: 'image' | 'document' | 'video'; filename?: string | null; available: boolean };
+type Message = { id: string; incoming: boolean; body: string; status: string; createdAt: string; audioAvailable?: boolean; attachment?: Attachment; sender?: { name: string } };
+const attachmentLabels = { image: 'Image', document: 'File', video: 'Video' };
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 const attachmentMimes: Record<string, string> = {
@@ -54,6 +56,21 @@ function AttachmentPreview({ file }: { file: File }) {
   if (file.type.startsWith('audio/')) return <audio src={url} aria-label="Selected audio preview" controls />;
   if (file.type.startsWith('video/')) return <video src={url} aria-label="Selected video preview" controls preload="metadata" />;
   return null;
+}
+
+function IncomingMedia({ id, attachment, body }: { id: string; attachment: Attachment; body: string }) {
+  const [failed, setFailed] = useState(false);
+  const url = '/inbox-api/messages/' + encodeURIComponent(id) + '/attachment';
+  const { kind, filename, available } = attachment;
+  const label = attachmentLabels[kind];
+  return <div className="incoming-media">
+    {!available || failed ? <span role="status">{filename || label} unavailable</span> :
+      kind === 'image' ? <a href={url} target="_blank" rel="noopener noreferrer" aria-label="Open full-size image">
+        <img src={url} alt="Image shared in this conversation" loading="lazy" onError={() => setFailed(true)} />
+      </a> : kind === 'video' ? <video src={url} aria-label="Video shared in this conversation" controls preload="none" onError={() => setFailed(true)} /> :
+        <a className="action-link" href={url} download={filename || 'Attachment'}>Download {filename || 'file'}</a>}
+    {body !== `[${kind}]` && <div>{body}</div>}
+  </div>;
 }
 
 function Inbox() {
@@ -203,7 +220,8 @@ function Inbox() {
           return <div className="message-row" key={message.id}>
             {isNewDay && <div className="message-date">{timestamp.toDateString() === new Date().toDateString() ? 'Today' : dateFormat.format(timestamp)}</div>}
             <article className={message.incoming ? 'incoming' : 'outgoing'}>
-              {message.audioAvailable || (message.incoming && message.body === '[audio]')
+              {message.attachment ? <IncomingMedia id={message.id} attachment={message.attachment} body={message.body} /> :
+                message.audioAvailable || (message.incoming && message.body === '[audio]')
                 ? <VoiceMessage id={message.id} available={message.audioAvailable} />
                 : <div>{message.body}</div>}
               <small>{[message.sender?.name, timeFormat.format(timestamp), !message.incoming && message.status].filter(Boolean).join(' · ')}</small>

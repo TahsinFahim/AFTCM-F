@@ -14,9 +14,9 @@ async function proxy(request: Request, context: RouteContext<'/inbox-api/[...pat
   const { path } = await context.params;
   const [resource, id, action] = path;
   const validId = id && id !== '.' && id !== '..' && !/[\\/%]/.test(id);
-  const isAudio = path.length === 3 && resource === 'messages' && validId && action === 'audio';
+  const isMedia = path.length === 3 && resource === 'messages' && validId && (action === 'audio' || action === 'attachment');
   const isAttachment = path.length === 3 && resource === 'chats' && validId && action === 'attachment';
-  const allowedMethods = isAudio ? ['GET'] : isAttachment ? ['POST'] : path.length === 1 && Object.hasOwn(methods, resource)
+  const allowedMethods = isMedia ? ['GET'] : isAttachment ? ['POST'] : path.length === 1 && Object.hasOwn(methods, resource)
     ? methods[resource]
     : path.length === 2 && validId
       ? resource === 'chats' ? ['GET', 'POST'] : resource === 'team' ? ['PATCH'] : undefined
@@ -36,7 +36,7 @@ async function proxy(request: Request, context: RouteContext<'/inbox-api/[...pat
   }
 
   const headers = new Headers();
-  for (const name of isAudio ? ['cookie', 'range'] : ['content-type', 'cookie', 'x-inbox-upload']) {
+  for (const name of isMedia ? ['cookie', 'range'] : ['content-type', 'cookie', 'x-inbox-upload']) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }
@@ -56,8 +56,8 @@ async function proxy(request: Request, context: RouteContext<'/inbox-api/[...pat
     const outgoing = new Headers(responseHeaders);
     const contentType = upstream.headers.get('content-type');
     if (contentType) outgoing.set('content-type', contentType);
-    if (isAudio) {
-      for (const name of ['content-range', 'accept-ranges', 'x-content-type-options']) {
+    if (isMedia) {
+      for (const name of ['content-range', 'accept-ranges', 'content-disposition', 'x-content-type-options']) {
         const value = upstream.headers.get(name);
         if (value) outgoing.set(name, value);
       }
