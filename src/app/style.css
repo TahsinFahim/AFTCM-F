@@ -86,6 +86,8 @@ small, .muted { color: var(--muted); }
 .inbox-filters--secondary button { background: white; border: 1px solid var(--line); border-radius: 2rem; }
 .inbox-filters button[aria-pressed="true"] { background: var(--soft); color: var(--accent); }
 .list-status { padding: .8rem 1rem; }
+.inbox-load-more { display: block; margin: .75rem auto; }
+.history-load-more { align-self: center; flex: 0 0 auto; }
 .chat { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
 .chat header, .composer { padding: .75rem clamp(.75rem, 2vw, 1.25rem); background: white; }
 .chat header { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .65rem; align-items: center; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }

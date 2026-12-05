@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { type FormEvent, Suspense, useContext, useEffect, useRef, useState } from 'react';
+import { type FormEvent, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, errorMessage, WorkspaceUser, type Chat, type QuickReply } from '../../client';
 import Loader from '../../../components/loader';
 import VoiceRecorder, { maxAttachmentBytes } from './_components/voice-recorder';
@@ -18,6 +18,17 @@ const deliveryLabels: Record<string, string> = {
 };
 const inboxFilters = ['Mine', 'Unassigned', 'All', 'Unread', 'Resolved', 'All Assigned'] as const;
 type InboxFilter = typeof inboxFilters[number];
+type Page<T> = { items: T[]; nextCursor: string | null };
+type ConversationPage = Page<Chat> & {
+  selected: Chat | null;
+  counts: { mine: number; unassigned: number; all: number; unread: number; assignedUnread: number } | null;
+};
+
+function mergePages<T>(first: T[], second: T[], identify: (item: T) => string) {
+  const items = new Map(first.map(item => [identify(item), item]));
+  for (const item of second) items.set(identify(item), item);
+  return [...items.values()];
+}
 
 function avatarLetter(name?: string | null) {
   return Array.from(name?.trim() ?? '')[0]?.toLocaleUpperCase() ?? '?';
@@ -101,14 +112,24 @@ function MessageMedia({ id, attachment, caption }: { id: string; attachment: Att
 function Inbox() {
   const user = useContext(WorkspaceUser);
   const contact = useSearchParams().get('contact') ?? '';
-  const [chats, setChats] = useState<Chat[]>();
-  const [assignedChats, setAssignedChats] = useState<Chat[]>();
-  const [thread, setThread] = useState<{ contact: string; messages: Message[] }>();
+  const [conversations, setConversations] = useState<{ key: string; page: ConversationPage }>();
+  const [extraChats, setExtraChats] = useState<{ key: string; page: Page<Chat> }>();
+  const [thread, setThread] = useState<{ contact: string; page: Page<Message> }>();
+  const [olderMessages, setOlderMessages] = useState<{ contact: string; page: Page<Message> }>();
+  const [loadingChats, setLoadingChats] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [paginationError, setPaginationError] = useState<{ key: string; message: string }>();
+  const historyAnchor = useRef<{ contact: string; height: number; top: number }>(null);
+  const scrolledContact = useRef('');
+  const followLatest = useRef(true);
+  const chatPageRequest = useRef<AbortController>(null);
+  const historyPageRequest = useRef<AbortController>(null);
   const [search, setSearch] = useState('');
+  const [listSearch, setListSearch] = useState('');
   const [filter, setFilter] = useState<InboxFilter>('All');
   const [workflowRefresh, setWorkflowRefresh] = useState(0);
   const [chatSearch, setChatSearch] = useState<{ contact: string; value: string }>();
-  const [searchResult, setSearchResult] = useState<{ contact: string; term: string; messages?: Message[]; error?: string }>();
+  const [searchResult, setSearchResult] = useState<{ contact: string; term: string; page?: Page<Message>; error?: string }>();
   const [quote, setQuote] = useState<{ contact: string; message: Quote }>();
   const [draft, setDraft] = useState({ contact: '', text: '' });
   const [attachment, setAttachment] = useState<{ contact: string; file: File; id: string; recorded?: boolean; voice?: boolean }>();
@@ -123,35 +144,31 @@ function Inbox() {
   const replyInput = useRef<HTMLTextAreaElement>(null);
   const openedContact = useRef('');
   const threadLoaded = thread?.contact === contact;
-  const messages = threadLoaded ? thread.messages : [];
+  const history = olderMessages?.contact === contact ? olderMessages.page : undefined;
+  const messages = threadLoaded ? mergePages(history?.items ?? [], thread.page.items, message => message.id) : [];
   const latestIncoming = messages.findLast(message => message.incoming);
   const isAdmin = Boolean(user?.admin);
   const showAllAssigned = isAdmin && filter === 'All Assigned';
-  const displayedChats = showAllAssigned ? assignedChats : chats;
-  const selected = displayedChats?.find(chat => chat.contact === contact);
+  const conversationKey = new URLSearchParams({ paged: '1', filter, search: listSearch,
+    ...(showAllAssigned ? { scope: 'assigned' } : {}) }).toString();
+  const conversationPage = conversations?.key === conversationKey ? conversations.page : undefined;
+  const moreChats = extraChats?.key === conversationKey ? extraChats.page : undefined;
+  const filtered = conversationPage ? mergePages(moreChats?.items ?? [], conversationPage.items, chat => chat.contact)
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.contact.localeCompare(a.contact)) : undefined;
+  const selected = conversationPage?.selected?.contact === contact ? conversationPage.selected : undefined;
   const lastIncomingAt = selected?.latestIncomingAt ?? latestIncoming?.createdAt;
   const replyWindowOpen = Boolean(lastIncomingAt && Date.now() - Date.parse(lastIncomingAt) < 86_400_000);
   const canReply = Boolean(selected && user && replyWindowOpen && !selected.resolvedAt &&
     (user.admin || selected.assignedToId === user.id));
-  const unreadChats = chats?.filter(chat => !chat.resolvedAt && (chat.unreadCount ?? 0) > 0).length ?? 0;
-  const assignedUnreadChats = assignedChats?.filter(chat => (chat.unreadCount ?? 0) > 0).length ?? 0;
-  const openChats = chats?.filter(chat => !chat.resolvedAt) ?? [];
+  const counts = conversations?.page.counts;
+  const unreadChats = counts?.unread ?? 0;
+  const assignedUnreadChats = counts?.assignedUnread ?? 0;
   const filterCounts: Partial<Record<InboxFilter, number>> = {
-    Mine: openChats.filter(chat => chat.assignedToId === user?.id).length,
-    Unassigned: openChats.filter(chat => !chat.assignedToId).length,
-    All: openChats.length,
+    Mine: counts?.mine ?? 0,
+    Unassigned: counts?.unassigned ?? 0,
+    All: counts?.all ?? 0,
     Unread: unreadChats
   };
-  const filtered = displayedChats?.filter(chat => {
-    if (!`${chat.contactName ?? ''} ${chat.contact} ${chat.body}`.toLowerCase().includes(search.trim().toLowerCase())) return false;
-    if (showAllAssigned) return Boolean(chat.assignedToId);
-    if (filter === 'Resolved') return Boolean(chat.resolvedAt);
-    if (chat.resolvedAt) return false;
-    if (filter === 'Unread') return (chat.unreadCount ?? 0) > 0;
-    if (filter === 'Mine') return chat.assignedToId === user?.id;
-    if (filter === 'Unassigned') return !chat.assignedToId;
-    return true;
-  });
   const lastMessageId = messages.at(-1)?.id;
   const incomingId = latestIncoming?.id;
   const reply = draft.contact === contact ? draft.text : '';
@@ -161,7 +178,22 @@ function Inbox() {
   const [copyStatus, setCopyStatus] = useState<{ contact: string; message: string }>();
   const term = searchOpen ? chatSearch.value.trim() : '';
   const result = searchResult?.contact === contact && searchResult.term === term ? searchResult : undefined;
-  const visibleMessages = selected ? (term ? result?.messages ?? [] : messages) : [];
+  const visibleMessages = selected ? (term ? result?.page?.items ?? [] : messages) : [];
+  const beforeMessage = term ? result?.page?.nextCursor : history ? history.nextCursor : threadLoaded ? thread.page.nextCursor : null;
+  const beforeChat = moreChats ? moreChats.nextCursor : conversationPage?.nextCursor;
+  const historyKey = JSON.stringify([contact, term]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setListSearch(search.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    setExtraChats(undefined);
+    return () => chatPageRequest.current?.abort();
+  }, [conversationKey, workflowRefresh]);
+  useEffect(() => { setOlderMessages(undefined); }, [contact]);
+  useEffect(() => () => historyPageRequest.current?.abort(), [historyKey]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -177,9 +209,9 @@ function Inbox() {
               if (controller.signal.aborted) return;
               openedContact.current = contact;
             }
-            const latest = await api<Message[]>(path, 'GET', undefined, controller.signal);
+            const latest = await api<Page<Message>>(path + '?paged=1', 'GET', undefined, controller.signal);
             if (controller.signal.aborted) return;
-            setThread({ contact, messages: latest });
+            setThread({ contact, page: latest });
             setThreadError('');
           } catch (failure) {
             if (controller.signal.aborted) return;
@@ -187,17 +219,11 @@ function Inbox() {
             setThreadError(errorMessage(failure));
           }
         }
-        const [list, assigned] = await Promise.all([
-          api<Chat[]>('chats', 'GET', undefined, controller.signal),
-          isAdmin ? api<Chat[]>('chats?scope=assigned', 'GET', undefined, controller.signal)
-            .catch(failure => {
-              if (showAllAssigned) throw failure;
-              return undefined;
-            }) : Promise.resolve(undefined)
-        ]);
+        const query = new URLSearchParams(conversationKey);
+        if (contact) query.set('selected', contact);
+        const page = await api<ConversationPage>('chats?' + query, 'GET', undefined, controller.signal);
         if (controller.signal.aborted) return;
-        setChats(list);
-        if (assigned) setAssignedChats(assigned);
+        setConversations({ key: conversationKey, page });
         setRefreshError('');
       } catch (failure) {
         if (!controller.signal.aborted) setRefreshError(errorMessage(failure));
@@ -207,19 +233,30 @@ function Inbox() {
     }
     void refresh();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [contact, sending, workflowRefresh, isAdmin, showAllAssigned]);
+  }, [contact, sending, workflowRefresh, conversationKey]);
 
   useEffect(() => {
-    if (!term) viewport.current?.scrollTo(0, viewport.current.scrollHeight);
+    if (!term && viewport.current && (scrolledContact.current !== contact || followLatest.current)) {
+      viewport.current.scrollTo(0, viewport.current.scrollHeight);
+      scrolledContact.current = contact;
+      followLatest.current = true;
+    }
   }, [contact, lastMessageId, term]);
+
+  useLayoutEffect(() => {
+    const anchor = historyAnchor.current;
+    if (!anchor || anchor.contact !== contact || !viewport.current) return;
+    viewport.current.scrollTop = anchor.top + viewport.current.scrollHeight - anchor.height;
+    historyAnchor.current = null;
+  }, [contact, olderMessages]);
 
   useEffect(() => {
     if (!contact || !term) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const data = await api<Message[]>(`chats/${encodeURIComponent(contact)}?q=${encodeURIComponent(term)}`, 'GET', undefined, controller.signal);
-        if (!controller.signal.aborted) setSearchResult({ contact, term, messages: data });
+        const data = await api<Page<Message>>(`chats/${encodeURIComponent(contact)}?paged=1&q=${encodeURIComponent(term)}`, 'GET', undefined, controller.signal);
+        if (!controller.signal.aborted) setSearchResult({ contact, term, page: data });
       } catch (failure) {
         if (!controller.signal.aborted) setSearchResult({ contact, term, error: errorMessage(failure) });
       }
@@ -236,8 +273,10 @@ function Inbox() {
         .then(() => {
           const clearUnread = (list?: Chat[]) => list?.map(chat => chat.contact === contact && chat.latestIncomingId === incomingId
             ? { ...chat, unreadCount: 0 } : chat);
-          setChats(clearUnread);
-          setAssignedChats(clearUnread);
+          setConversations(current => current && { ...current, page: { ...current.page,
+            items: clearUnread(current.page.items) ?? [],
+            selected: current.page.selected ? clearUnread([current.page.selected])?.[0] ?? null : null } });
+          setExtraChats(current => current && { ...current, page: { ...current.page, items: clearUnread(current.page.items) ?? [] } });
         })
         .catch(() => { /* The next inbox refresh retries the read receipt. */ })
         .finally(() => markingSeen.current.delete(incomingId));
@@ -246,6 +285,54 @@ function Inbox() {
     document.addEventListener('visibilitychange', markSeen);
     return () => document.removeEventListener('visibilitychange', markSeen);
   }, [contact, incomingId, selected, term]);
+
+  async function loadMoreChats() {
+    if (!beforeChat || loadingChats) return;
+    const controller = new AbortController();
+    chatPageRequest.current = controller;
+    setLoadingChats(true);
+    setPaginationError(undefined);
+    try {
+      const query = new URLSearchParams(conversationKey);
+      query.set('before', beforeChat);
+      const page = await api<ConversationPage>('chats?' + query, 'GET', undefined, controller.signal);
+      if (controller.signal.aborted) return;
+      setExtraChats(current => ({ key: conversationKey, page: {
+        ...page, items: mergePages(current?.key === conversationKey ? current.page.items : [], page.items, chat => chat.contact)
+      } }));
+    } catch (failure) {
+      if (!controller.signal.aborted) setPaginationError({ key: conversationKey, message: errorMessage(failure) });
+    } finally {
+      setLoadingChats(false);
+    }
+  }
+
+  async function loadOlderMessages() {
+    if (!beforeMessage || loadingHistory) return;
+    const controller = new AbortController();
+    historyPageRequest.current = controller;
+    setLoadingHistory(true);
+    setPaginationError(undefined);
+    try {
+      const query = new URLSearchParams({ paged: '1', before: beforeMessage, ...(term ? { q: term } : {}) });
+      const page = await api<Page<Message>>(`chats/${encodeURIComponent(contact)}?${query}`, 'GET', undefined, controller.signal);
+      if (controller.signal.aborted) return;
+      if (term) {
+        setSearchResult(current => current?.contact === contact && current.term === term && current.page
+          ? { contact, term, page: { ...page, items: mergePages(page.items, current.page.items, message => message.id) } }
+          : current);
+      } else {
+        if (viewport.current) historyAnchor.current = { contact, height: viewport.current.scrollHeight, top: viewport.current.scrollTop };
+        setOlderMessages({ contact, page: {
+          ...page, items: mergePages(page.items, messages, message => message.id)
+        } });
+      }
+    } catch (failure) {
+      if (!controller.signal.aborted) setPaginationError({ key: historyKey, message: errorMessage(failure) });
+    } finally {
+      setLoadingHistory(false);
+    }
+  }
 
   function chooseQuote(message?: Quote) {
     setQuote(message ? { contact, message } : undefined);
@@ -323,7 +410,7 @@ function Inbox() {
         <div className="inbox-title"><span className="nav-mark mark-inbox" aria-hidden="true" /><h1>Conversations</h1></div>
         <div className="inbox-filters inbox-filters--primary" role="group" aria-label="Main conversation filters">
           {inboxFilters.slice(0, 3).map(name => <button key={name} type="button" aria-pressed={filter === name} onClick={() => setFilter(name)}>
-            {name}{chats && ` (${filterCounts[name]})`}
+            {name}{counts && ` (${filterCounts[name]})`}
           </button>)}
         </div>
         <div className="conversation-search"><input type="search" aria-label="Search conversations" placeholder="Search by name, phone or message…" value={search} onChange={event => setSearch(event.target.value)} /></div>
@@ -353,7 +440,11 @@ function Inbox() {
       </li>;
       })}</ul>
       {refreshError && <p className="error list-status" role="alert">{refreshError}</p>}
-      {!refreshError && (!displayedChats ? <Loader label="Loading conversations…" /> :
+      {beforeChat && <button className="secondary inbox-load-more" disabled={loadingChats} onClick={() => void loadMoreChats()}>
+        {loadingChats ? 'Loading…' : 'Load more conversations'}
+      </button>}
+      {paginationError?.key === conversationKey && <p className="error list-status" role="alert">{paginationError.message}</p>}
+      {!refreshError && (!conversationPage ? <Loader label="Loading conversations…" /> :
         !filtered?.length && <p className="muted list-status" role="status">{search || filter !== 'All' ? 'No matching conversations.' : 'No open conversations.'}</p>)}
     </aside>
     {contact ? <section className="chat" aria-label="Conversation">
@@ -378,7 +469,7 @@ function Inbox() {
             </div>
           </div>
         </div>
-        <details key={contact} className="chat-more" onBlur={event => {
+        <details key={`menu-${contact}`} className="chat-more" onBlur={event => {
           if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
         }} onKeyDown={event => {
           if (event.key === 'Escape') {
@@ -401,20 +492,25 @@ function Inbox() {
         {searchOpen && <input className="chat-search-input" type="search" aria-label="Search messages in this chat"
           autoFocus maxLength={100} placeholder="Search messages or filenames"
           value={chatSearch.value} onChange={event => setChatSearch({ contact, value: event.target.value })} />}
-        {selected && user && <ChatWorkflowControls key={contact} chat={selected} user={user} disabled={sending || recording}
+        {selected && user && <ChatWorkflowControls key={`workflow-${contact}`} chat={selected} user={user} disabled={sending || recording}
           onRefresh={() => setWorkflowRefresh(value => value + 1)}
           onChange={state => {
-            setChats(list => list?.flatMap(chat => chat.contact !== contact ? [chat] :
-              !state.assignedToId || state.assignedToId === user.id ? [{ ...chat, ...state }] : []));
-            setAssignedChats(list => list?.flatMap(chat => chat.contact !== contact ? [chat] :
-              state.assignedToId ? [{ ...chat, ...state }] : []));
+            setConversations(current => current?.page.selected?.contact === contact
+              ? { ...current, page: { ...current.page, selected: { ...current.page.selected, ...state } } } : current);
             setWorkflowRefresh(value => value + 1);
           }} />}
       </header>
-      <div className="messages" ref={viewport}>
+      <div className="messages" ref={viewport} onScroll={event => {
+        const pane = event.currentTarget;
+        followLatest.current = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 80;
+      }}>
+        {selected && beforeMessage && <button className="secondary history-load-more" disabled={loadingHistory} onClick={() => void loadOlderMessages()}>
+          {loadingHistory ? 'Loading…' : term ? 'Load more matches' : 'Load older messages'}
+        </button>}
+        {paginationError?.key === historyKey && <p className="error" role="alert">{paginationError.message}</p>}
         {threadError ? <p className="error" role="alert">{threadError}</p> : term ? (result?.error ? <p className="error" role="alert">{result.error}</p> :
           !result ? <Loader label="Searching messages…" /> :
-            <p className="search-results" role="status">{visibleMessages.length === 100 ? 'Showing the 100 most recent matches' :
+            <p className="search-results" role="status">{result?.page?.nextCursor ? `Showing ${visibleMessages.length} matches` :
               visibleMessages.length ? `${visibleMessages.length} matching ${visibleMessages.length === 1 ? 'message' : 'messages'}` : 'No matching messages.'}</p>)
           : !threadLoaded && !refreshError ? <Loader label="Loading conversation…" /> :
             threadLoaded && !messages.length && <p className="muted">No messages available.</p>}
