@@ -6,10 +6,11 @@ import Loader from '../../loader';
 
 type Action = 'claim' | 'assign' | 'resolve' | 'reopen';
 
-export default function ChatWorkflowControls({ chat, user, disabled, onChange, onRefresh }: {
+export default function ChatWorkflowControls({ chat, user, disabled, showAssignee, onChange, onRefresh }: {
   chat: Chat;
   user: User;
   disabled: boolean;
+  showAssignee: boolean;
   onChange: (workflow: ChatWorkflow) => void;
   onRefresh: () => void;
 }) {
@@ -53,7 +54,7 @@ export default function ChatWorkflowControls({ chat, user, disabled, onChange, o
   return <div className="workflow-controls">
     <div className="workflow-actions" aria-label="Conversation ownership">
       <span className={chat.resolvedAt ? 'status' : 'status active'}>{chat.resolvedAt ? 'Resolved' : 'Open'}</span>
-      <span className="workflow-owner">{chat.assignedToName ? `Assigned to ${chat.assignedToName}` : 'Unassigned'}</span>
+      {showAssignee && chat.assignedToName && <span className="workflow-owner">Assigned to {chat.assignedToName}</span>}
       {!chat.resolvedAt && !chat.assignedToId && actionButton('claim', 'Assign to me')}
       {!chat.resolvedAt && canManage && actionButton('resolve', 'Resolve')}
       {chat.resolvedAt && (canManage || !chat.assignedToId) && actionButton('reopen', 'Reopen')}

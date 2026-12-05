@@ -296,8 +296,8 @@ function Inbox() {
             <span className="conversation-summary"><small>{chat.body}</small>
               {unread && <span className="unread-count" aria-label={`${count} unread messages`}>{count > 99 ? '99+' : count}</span>}
             </span>
-            {(chat.resolvedAt || chat.assignedToName) && <small className="conversation-assignment">
-              {[chat.assignedToName && `Assigned to ${chat.assignedToName}`, chat.resolvedAt && 'Resolved'].filter(Boolean).join(' · ')}
+            {(chat.resolvedAt || (showAllAssigned && chat.assignedToName)) && <small className="conversation-assignment">
+              {[showAllAssigned && chat.assignedToName && `Assigned to ${chat.assignedToName}`, chat.resolvedAt && 'Resolved'].filter(Boolean).join(' · ')}
             </small>}
           </span>
         </Link>
@@ -319,7 +319,7 @@ function Inbox() {
         {searchOpen && <input className="chat-search-input" type="search" aria-label="Search messages in this chat"
           autoFocus maxLength={100} placeholder="Search messages or filenames"
           value={chatSearch.value} onChange={event => setChatSearch({ contact, value: event.target.value })} />}
-        {selected && user && <ChatWorkflowControls key={contact} chat={selected} user={user} disabled={sending || recording}
+        {selected && user && <ChatWorkflowControls key={contact} chat={selected} user={user} disabled={sending || recording} showAssignee={showAllAssigned}
           onRefresh={() => setWorkflowRefresh(value => value + 1)}
           onChange={state => {
             setChats(list => list?.flatMap(chat => chat.contact !== contact ? [chat] :
