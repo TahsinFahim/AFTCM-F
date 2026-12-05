@@ -146,6 +146,19 @@ small, .muted { color: var(--muted); }
 .image-preview-dialog::backdrop { background: #0b1223df; }
 .image-preview-panel { display: grid; gap: .65rem; justify-items: end; max-width: 100%; }
 .image-preview-panel img { width: auto; max-width: min(92vw, 75rem); max-height: calc(100dvh - 5rem); }
+.image-single .image-preview-trigger img { display: block; width: min(24rem, 58vw); max-width: 100%; max-height: 20rem; object-fit: contain; border-radius: .5rem; }
+.image-album-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem; width: min(23rem, 58vw); }
+.image-album-grid .image-preview-trigger { position: relative; display: grid; place-items: center; width: 100%; min-width: 0; aspect-ratio: 1.3; overflow: hidden; border-radius: .45rem; background: #e5e9e7; }
+.image-album-grid img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.image-album-overflow { position: absolute; inset: 0; display: grid; place-items: center; background: #0008; color: white; font-size: 1.4rem; }
+.image-unavailable { padding: .4rem; color: var(--muted); font-size: .78rem; white-space: normal; }
+.image-preview-panel .image-viewer-stage { display: grid; place-items: center; min-width: min(18rem, 80vw); min-height: 7rem; touch-action: pan-y; }
+.image-preview-panel .image-viewer-stage img { width: auto; height: auto; max-width: min(88vw, 75rem); max-height: 68dvh; object-fit: contain; }
+.image-viewer-stage .image-unavailable, .image-viewer-caption, .image-viewer-controls { color: white; }
+.image-viewer-caption { justify-self: center; max-width: min(80vw, 38rem); text-align: center; }
+.image-viewer-controls { justify-self: center; display: flex; align-items: center; gap: .7rem; }
+.attachment-preview-grid { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .35rem; }
+.attachment-preview-grid img { width: 3.5rem; height: 3.5rem; object-fit: cover; border-radius: .35rem; }
 .voice-error { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; margin-top: .35rem; }
 .voice-error button { padding: .3rem .55rem; font-size: .75rem; }
 .composer { display: grid; gap: 0; min-width: 0; }

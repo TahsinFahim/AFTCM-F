@@ -7,11 +7,46 @@ import { api, errorMessage, WorkspaceUser, type Chat, type QuickReply } from '..
 import Loader from '../../../components/loader';
 import VoiceRecorder, { maxAttachmentBytes } from './_components/voice-recorder';
 import ChatWorkflowControls from './_components/chat-workflow';
+import ImageGallery from './_components/image-gallery';
 import { pollWhileVisible } from './_hooks/poll-while-visible';
 
 type Attachment = { kind: 'image' | 'document' | 'video'; filename?: string | null; available: boolean };
 type Quote = { id: string; incoming: boolean; body: string; contactName?: string | null; attachmentFilename?: string | null; sender?: { name: string } | null };
-type Message = Quote & { status: string; createdAt: string; whatsappId?: string | null; audioAvailable?: boolean; attachment?: Attachment; replyTo?: Quote | null };
+type Message = Quote & { status: string; createdAt: string; whatsappId?: string | null; audioAvailable?: boolean; attachment?: Attachment; replyTo?: Quote | null; attachmentBatchId?: string | null; senderId?: string | null };
+type AttachmentDraft = { contact: string; files: { id: string; file: File }[]; batchId?: string; recorded?: boolean; voice?: boolean };
+const maxAlbumImages = 10;
+const incomingAlbumWindow = 10_000;
+const albumStatusOrder = ['failed', 'unconfirmed', 'pending', 'accepted', 'sent', 'delivered', 'read'];
+
+function groupMessages(messages: Message[]) {
+  const rows: Message[][] = [];
+  const outgoingAlbums = new Map<string, Message[]>();
+  for (const [index, message] of messages.entries()) {
+    if (!message.incoming && message.attachment?.kind === 'image' && message.attachmentBatchId) {
+      const key = JSON.stringify([message.senderId, message.attachmentBatchId, new Date(message.createdAt).toDateString()]);
+      const album = outgoingAlbums.get(key);
+      if (album && album.length < maxAlbumImages) {
+        album.push(message);
+      } else {
+        const next = [message];
+        outgoingAlbums.set(key, next);
+        rows.push(next);
+      }
+      continue;
+    }
+    const row = rows.at(-1);
+    const first = row?.[0];
+    const sameDay = first && new Date(first.createdAt).toDateString() === new Date(message.createdAt).toDateString();
+    if (row && message.incoming && first?.incoming && first.attachment?.kind === 'image' && message.attachment?.kind === 'image' &&
+      row.at(-1) === messages[index - 1] && sameDay && !first.replyTo && !message.replyTo &&
+      Date.parse(message.createdAt) - Date.parse(first.createdAt) <= incomingAlbumWindow && row.length < maxAlbumImages) {
+      row.push(message);
+    } else {
+      rows.push([message]);
+    }
+  }
+  return rows;
+}
 const attachmentLabels = { image: 'Image', document: 'File', video: 'Video' };
 const deliveryLabels: Record<string, string> = {
   pending: 'Sending', accepted: 'Submitted', sent: 'Sent', delivered: 'Delivered',
@@ -88,25 +123,13 @@ function AttachmentPreview({ file }: { file: File }) {
 
 function MessageMedia({ id, attachment, caption }: { id: string; attachment: Attachment; caption?: string }) {
   const [failed, setFailed] = useState(false);
-  const preview = useRef<HTMLDialogElement>(null);
   const url = '/inbox-api/messages/' + encodeURIComponent(id) + '/attachment';
   const { kind, filename, available } = attachment;
   const label = attachmentLabels[kind];
   return <div className="message-media">
     {!available || failed ? <span role="status">{filename || label} unavailable</span> :
-      kind === 'image' ? <>
-        <button className="image-preview-trigger" type="button" aria-label="Open full-size image" aria-haspopup="dialog"
-          onClick={() => preview.current?.showModal()}>
-          <img src={url} alt="Image shared in this conversation" loading="lazy" onError={() => setFailed(true)} />
-        </button>
-        <dialog className="image-preview-dialog" ref={preview} aria-label="Full-size image"
-          onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
-          <div className="image-preview-panel">
-            <button type="button" className="secondary" autoFocus onClick={() => preview.current?.close()}>Close</button>
-            <img src={url} alt="Full-size image shared in this conversation" loading="lazy" />
-          </div>
-        </dialog>
-      </> : kind === 'video' ? <video src={url} aria-label="Video shared in this conversation" controls preload="none" onError={() => setFailed(true)} /> :
+      kind === 'image' ? <ImageGallery images={[{ id, available }]} /> :
+      kind === 'video' ? <video src={url} aria-label="Video shared in this conversation" controls preload="none" onError={() => setFailed(true)} /> :
         <a className="action-link" href={url} download={filename || 'Attachment'}>Download {filename || 'file'}</a>}
     {caption && <div>{caption}</div>}
   </div>;
@@ -137,7 +160,7 @@ function Inbox() {
   const [searchResult, setSearchResult] = useState<{ contact: string; term: string; page?: Page<Message>; error?: string }>();
   const [quote, setQuote] = useState<{ contact: string; message: Quote }>();
   const [draft, setDraft] = useState({ contact: '', text: '' });
-  const [attachment, setAttachment] = useState<{ contact: string; file: File; id: string; recorded?: boolean; voice?: boolean }>();
+  const [attachment, setAttachment] = useState<AttachmentDraft>();
   const [recording, setRecording] = useState(false);
   const [sending, setSending] = useState(false);
   const [refreshError, setRefreshError] = useState('');
@@ -372,7 +395,9 @@ function Inbox() {
 
   function chooseQuote(message?: Quote) {
     setQuote(message ? { contact, message } : undefined);
-    setAttachment(current => current?.contact === contact ? { ...current, id: crypto.randomUUID() } : current);
+    setAttachment(current => current?.contact === contact ? {
+      ...current, files: current.files.map(item => ({ ...item, id: crypto.randomUUID() }))
+    } : current);
     replyInput.current?.focus();
   }
 
@@ -406,24 +431,32 @@ function Inbox() {
     setSending(true);
     setSendError({ contact, message: '' });
     if (picked) {
+      const remaining = [...picked.files];
       try {
-        const payload = new FormData();
-        payload.set('id', picked.id);
-        payload.set('file', picked.file);
-        if (picked.voice) payload.set('voice', 'true');
-        if (quoted) payload.set('replyToId', quoted.id);
-        const result = await api<{ status: string }>('chats/' + encodeURIComponent(contact) + '/attachment', 'POST', payload);
-        if (result.status === 'failed') {
-          const id = crypto.randomUUID();
-          setAttachment(current => current?.id === picked.id ? { ...current, id } : current);
-          setSendError({ contact, message: 'WhatsApp could not send this file. You can try again.' });
-          return;
+        while (remaining.length) {
+          const { id, file } = remaining[0];
+          const payload = new FormData();
+          payload.set('id', id);
+          payload.set('file', file);
+          if (picked.batchId) payload.set('batchId', picked.batchId);
+          if (picked.voice) payload.set('voice', 'true');
+          if (quoted) payload.set('replyToId', quoted.id);
+          const result = await api<{ status: string }>('chats/' + encodeURIComponent(contact) + '/attachment', 'POST', payload);
+          if (result.status === 'failed') {
+            remaining[0] = { id: crypto.randomUUID(), file };
+            throw new Error('WhatsApp could not send this file. You can try again.');
+          }
+          remaining.shift();
         }
-        setAttachment(current => current?.id === picked.id ? undefined : current);
         setQuote(current => current?.contact === contact ? undefined : current);
       } catch (failure) {
-        setSendError({ contact, message: errorMessage(failure) });
-      } finally { setSending(false); }
+        const sent = picked.files.length - remaining.length;
+        setSendError({ contact, message: sent
+          ? `${sent} of ${picked.files.length} photos submitted. ${errorMessage(failure)}` : errorMessage(failure) });
+      } finally {
+        setAttachment(current => current === picked ? remaining.length ? { ...picked, files: remaining } : undefined : current);
+        setSending(false);
+      }
       return;
     }
     const previous = pendingReply.current;
@@ -553,27 +586,33 @@ function Inbox() {
               visibleMessages.length ? `${visibleMessages.length} matching ${visibleMessages.length === 1 ? 'message' : 'messages'}` : 'No matching messages.'}</p>)
           : !threadLoaded && !refreshError ? <Loader label="Loading conversation…" /> :
             threadLoaded && !messages.length && <p className="muted">No messages available.</p>}
-        {!threadError && visibleMessages.map((message, index) => {
+        {!threadError && (term ? visibleMessages.map(message => [message]) : groupMessages(visibleMessages)).map((group, index, rows) => {
+          const message = group.at(-1)!;
+          const grouped = group.length > 1;
+          const status = grouped ? albumStatusOrder.find(value => group.some(item => item.status === value)) ?? message.status : message.status;
           const timestamp = new Date(message.createdAt);
-          const isNewDay = index === 0 || timestamp.toDateString() !== new Date(visibleMessages[index - 1].createdAt).toDateString();
-          return <div className="message-row" key={message.id}>
+          const isNewDay = index === 0 || timestamp.toDateString() !== new Date(rows[index - 1][0].createdAt).toDateString();
+          return <div className="message-row" key={group[0].id}>
             {isNewDay && <div className="message-date">{timestamp.toDateString() === new Date().toDateString() ? 'Today' : dateFormat.format(timestamp)}</div>}
             <article className={message.incoming ? 'incoming' : 'outgoing'}>
               {message.replyTo && <QuotePreview message={message.replyTo} contactName={selected?.contactName} />}
-              {message.attachment ? <MessageMedia id={message.id} attachment={message.attachment}
+              {grouped ? <ImageGallery images={group.map(image => ({
+                id: image.id, available: Boolean(image.attachment?.available),
+                caption: image.incoming && image.body !== '[image]' ? image.body : undefined
+              }))} /> : message.attachment ? <MessageMedia id={message.id} attachment={message.attachment}
                 caption={message.incoming && message.body !== `[${message.attachment.kind}]` ? message.body : undefined} /> :
                 message.audioAvailable || (message.incoming && message.body === '[audio]')
                   ? <VoiceMessage id={message.id} available={message.audioAvailable} />
                   : <div>{message.body}</div>}
               <div className="message-meta">
                 <small>{[message.sender?.name, timeFormat.format(timestamp)].filter(Boolean).join(' · ')}</small>
-                {!message.incoming && <span className={`delivery-state delivery-state--${message.status}`} title={deliveryLabels[message.status] ?? message.status}>
-                  {message.status === 'sent' || message.status === 'delivered' || message.status === 'read' ? <>
-                    <span className="sr-only">{deliveryLabels[message.status]}</span>
+                {!message.incoming && <span className={`delivery-state delivery-state--${status}`} title={deliveryLabels[status] ?? status}>
+                  {status === 'sent' || status === 'delivered' || status === 'read' ? <>
+                    <span className="sr-only">{deliveryLabels[status]}</span>
                     <span className="delivery-ticks" aria-hidden="true">
-                      <span>✓</span>{message.status !== 'sent' && <span>✓</span>}
+                      <span>✓</span>{status !== 'sent' && <span>✓</span>}
                     </span>
-                  </> : deliveryLabels[message.status] ?? message.status}
+                  </> : deliveryLabels[status] ?? status}
                 </span>}
                 {replyAllowed && message.whatsappId && message.status !== 'failed' && <button type="button" className="message-reply"
                   disabled={!canReply || sending || recording} onClick={() => chooseQuote(message)}>Reply</button>}
@@ -590,30 +629,37 @@ function Inbox() {
         <div className="composer-body">
           <div className="composer-fields">
             {picked ? <div className="attachment-preview">
-              <div><strong>{picked.recorded ? 'Voice recording' : picked.file.name}</strong><small>{(picked.file.size / 1_000_000).toFixed(2)} MB</small></div>
-              <button type="button" className="secondary" disabled={sending} onClick={() => setAttachment(undefined)}>Remove</button>
-              <AttachmentPreview key={picked.id} file={picked.file} />
+              <div><strong>{picked.recorded ? 'Voice recording' : picked.files.length > 1 ? `${picked.files.length} photos` : picked.files[0].file.name}</strong>
+                <small>{(picked.files.reduce((bytes, item) => bytes + item.file.size, 0) / 1_000_000).toFixed(2)} MB</small></div>
+              <button type="button" className="secondary" disabled={sending} onClick={() => setAttachment(undefined)}>{picked.files.length > 1 ? 'Remove all' : 'Remove'}</button>
+              {picked.files.length > 1 ? <div className="attachment-preview-grid">
+                {picked.files.map(item => <AttachmentPreview key={item.id} file={item.file} />)}
+              </div> : <AttachmentPreview key={picked.files[0].id} file={picked.files[0].file} />}
             </div> : <label><span className="sr-only">Reply</span><textarea ref={replyInput} placeholder={selected?.contactName ? `Type a message to ${selected.contactName}…` : 'Write a reply…'} rows={2} value={reply} maxLength={4096} disabled={!canReply || sending || recording} onChange={event => setDraft({ contact, text: event.target.value })} /></label>}
             {!picked && <div className="composer-tools"><label className="attachment-picker">
-              <input className="sr-only" type="file" disabled={!canReply || sending || recording}
+              <input className="sr-only" type="file" multiple disabled={!canReply || sending || recording}
                 accept={Object.keys(attachmentMimes).map(ext => '.' + ext).join(',')} onChange={event => {
-                  const file = event.currentTarget.files?.[0];
+                  const files = Array.from(event.currentTarget.files ?? []);
                   event.currentTarget.value = '';
-                  if (!file) return;
-                  const extension = file.name.split('.').at(-1)?.toLowerCase() ?? '';
-                  const type = attachmentMimes[extension];
-                  if (!type || !file.size || file.size > maxAttachmentBytes) {
+                  if (!files.length) return;
+                  const types = files.map(file => attachmentMimes[file.name.split('.').at(-1)?.toLowerCase() ?? '']);
+                  if (files.length > maxAlbumImages || (files.length > 1 && types.some(type => !type?.startsWith('image/')))) {
+                    setSendError({ contact, message: `Choose up to ${maxAlbumImages} JPG or PNG photos, or one other file.` });
+                    return;
+                  }
+                  if (files.some((file, index) => !types[index] || !file.size || file.size > maxAttachmentBytes)) {
                     setSendError({ contact, message: 'Choose a JPG, PNG, PDF, MP3, OGG, M4A or MP4 file up to 4 MB.' });
                     return;
                   }
                   setSendError({ contact, message: '' });
-                  setAttachment({ contact, id: crypto.randomUUID(), file: new File([file], file.name, { type }) });
+                  setAttachment({ contact, batchId: files.length > 1 ? crypto.randomUUID() : undefined,
+                    files: files.map((file, index) => ({ id: crypto.randomUUID(), file: new File([file], file.name, { type: types[index] }) })) });
                 }} />
               <span className="sr-only">Attach file</span><span className="composer-paperclip" aria-hidden="true" />
             </label>
               <VoiceRecorder key={contact} disabled={!canReply || sending} onBusy={setRecording}
                 onError={message => setSendError({ contact, message })}
-                onFile={(file, voice) => setAttachment({ contact, file, id: crypto.randomUUID(), recorded: true, voice })} />
+                onFile={(file, voice) => setAttachment({ contact, files: [{ file, id: crypto.randomUUID() }], recorded: true, voice })} />
               <select className="composer-quick-replies" aria-label="Quick replies" value="" disabled={quickRepliesDisabled || !quickReplies.length}
                 onChange={event => insertQuickReply(quickReplies.find(item => item.shortcut === event.target.value)?.body ?? '')}>
                 <option value="">{quickRepliesError ? 'Quick replies unavailable' : 'Quick Replies'}</option>
@@ -626,7 +672,7 @@ function Inbox() {
               </div>
             </div>}
           </div>
-          <button className="composer-send" aria-label={picked?.recorded ? 'Send voice' : picked ? 'Send file' : 'Send reply'} disabled={!canReply || sending || recording || (!picked && !reply.trim())}>
+          <button className="composer-send" aria-label={picked?.recorded ? 'Send voice' : picked ? picked.files.length > 1 ? 'Send photos' : 'Send file' : 'Send reply'} disabled={!canReply || sending || recording || (!picked && !reply.trim())}>
             {sending ? <Loader label="Sending…" variant="inline" /> : <span aria-hidden="true">➤</span>}
           </button>
         </div>
