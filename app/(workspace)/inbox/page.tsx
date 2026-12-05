@@ -110,11 +110,13 @@ function Inbox() {
   const [recording, setRecording] = useState(false);
   const [sending, setSending] = useState(false);
   const [refreshError, setRefreshError] = useState('');
+  const [threadError, setThreadError] = useState('');
   const [sendError, setSendError] = useState({ contact: '', message: '' });
   const viewport = useRef<HTMLDivElement>(null);
   const pendingReply = useRef<{ contact: string; text: string; id: string; replyToId?: string } | null>(null);
   const markingSeen = useRef(new Set<string>());
   const replyInput = useRef<HTMLTextAreaElement>(null);
+  const openedContact = useRef('');
   const threadLoaded = thread?.contact === contact;
   const messages = threadLoaded ? thread.messages : [];
   const latestIncoming = messages.findLast(message => message.incoming);
@@ -141,20 +143,35 @@ function Inbox() {
   const searchOpen = chatSearch?.contact === contact;
   const term = searchOpen ? chatSearch.value.trim() : '';
   const result = searchResult?.contact === contact && searchResult.term === term ? searchResult : undefined;
-  const visibleMessages = term ? result?.messages ?? [] : messages;
+  const visibleMessages = selected ? (term ? result?.messages ?? [] : messages) : [];
 
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    if (openedContact.current !== contact) openedContact.current = '';
     async function refresh() {
       try {
-        const [list, latest] = await Promise.all([
-          api<Chat[]>('chats', 'GET', undefined, controller.signal),
-          contact ? api<Message[]>('chats/' + encodeURIComponent(contact), 'GET', undefined, controller.signal) : Promise.resolve([])
-        ]);
+        if (contact && (openedContact.current === contact || document.visibilityState === 'visible')) {
+          const path = 'chats/' + encodeURIComponent(contact);
+          try {
+            if (openedContact.current !== contact) {
+              await api(path + '/workflow', 'PATCH', { action: 'open' }, controller.signal);
+              if (controller.signal.aborted) return;
+              openedContact.current = contact;
+            }
+            const latest = await api<Message[]>(path, 'GET', undefined, controller.signal);
+            if (controller.signal.aborted) return;
+            setThread({ contact, messages: latest });
+            setThreadError('');
+          } catch (failure) {
+            if (controller.signal.aborted) return;
+            setThread(undefined);
+            setThreadError(errorMessage(failure));
+          }
+        }
+        const list = await api<Chat[]>('chats', 'GET', undefined, controller.signal);
         if (controller.signal.aborted) return;
         setChats(list);
-        setThread({ contact, messages: latest });
         setRefreshError('');
       } catch (failure) {
         if (!controller.signal.aborted) setRefreshError(errorMessage(failure));
@@ -291,18 +308,19 @@ function Inbox() {
         {selected && user && <ChatWorkflowControls key={contact} chat={selected} user={user} disabled={sending || recording}
           onRefresh={() => setWorkflowRefresh(value => value + 1)}
           onChange={state => {
-            setChats(list => list?.map(chat => chat.contact === contact ? { ...chat, ...state } : chat));
+            setChats(list => list?.flatMap(chat => chat.contact !== contact ? [chat] :
+              !state.assignedToId || state.assignedToId === user.id ? [{ ...chat, ...state }] : []));
             setWorkflowRefresh(value => value + 1);
           }} />}
       </header>
       <div className="messages" ref={viewport}>
-        {term ? (result?.error ? <p className="error" role="alert">{result.error}</p> :
+        {threadError ? <p className="error" role="alert">{threadError}</p> : term ? (result?.error ? <p className="error" role="alert">{result.error}</p> :
           !result ? <Loader label="Searching messages…" /> :
             <p className="search-results" role="status">{visibleMessages.length === 100 ? 'Showing the 100 most recent matches' :
               visibleMessages.length ? `${visibleMessages.length} matching ${visibleMessages.length === 1 ? 'message' : 'messages'}` : 'No matching messages.'}</p>)
           : !threadLoaded && !refreshError ? <Loader label="Loading conversation…" /> :
             threadLoaded && !messages.length && <p className="muted">No messages available.</p>}
-        {visibleMessages.map((message, index) => {
+        {!threadError && visibleMessages.map((message, index) => {
           const timestamp = new Date(message.createdAt);
           const isNewDay = index === 0 || timestamp.toDateString() !== new Date(visibleMessages[index - 1].createdAt).toDateString();
           return <div className="message-row" key={message.id}>
