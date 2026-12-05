@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { api, ApiError, errorMessage, initials, WorkspaceUser, type User } from '../client';
+import Loader from '../loader';
 
 const pages = [
   { href: '/inbox', label: 'Inbox', mark: 'inbox', admin: false },
@@ -68,8 +69,8 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
       {user === null ? <form onSubmit={signIn}>
         <label>Email<input name="email" type="email" autoComplete="username" required /></label>
         <label>Password<input name="password" type="password" autoComplete="current-password" minLength={12} maxLength={128} required /></label>
-        <button disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-      </form> : error ? <button onClick={() => void loadSession()}>Retry</button> : <p role="status">Checking session…</p>}
+        <button disabled={busy}>{busy ? <Loader label="Signing in…" variant="inline" /> : 'Sign in'}</button>
+      </form> : error ? <button onClick={() => void loadSession()}>Retry</button> : <Loader label="Checking session…" />}
       {error && <p role="alert" className="error">{error}</p>}
       <a href="/privacy-policy">Privacy policy</a>
     </section>
@@ -86,7 +87,7 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
       </nav>
       <div className="account">
         <span className="avatar" title={user.name} aria-label={user.name}>{initials(user.name)}</span>
-        <button className="secondary" disabled={busy} onClick={() => void signOut()}>Sign out</button>
+        <button className="secondary" disabled={busy} onClick={() => void signOut()}>{busy ? <Loader label="Signing out…" variant="inline" /> : 'Sign out'}</button>
       </div>
     </aside>
     <main className="dashboard-main">

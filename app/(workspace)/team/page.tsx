@@ -2,11 +2,12 @@
 
 import { type FormEvent, useEffect, useState } from 'react';
 import { api, errorMessage, initials, type User } from '../../client';
+import Loader from '../../loader';
 
 export default function TeamPage() {
   const [members, setMembers] = useState<User[]>();
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<{ memberId?: string }>();
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -17,12 +18,12 @@ export default function TeamPage() {
     return () => controller.abort();
   }, [attempt]);
 
-  async function update(action: () => Promise<void>) {
-    setBusy(true);
+  async function update(action: () => Promise<void>, memberId?: string) {
+    setPending({ memberId });
     setError('');
     try { await action(); }
     catch (failure) { setError(errorMessage(failure)); }
-    finally { setBusy(false); }
+    finally { setPending(undefined); }
   }
 
   function add(event: FormEvent<HTMLFormElement>) {
@@ -45,7 +46,7 @@ export default function TeamPage() {
         <label>Name<input name="name" maxLength={100} required /></label>
         <label>Email<input name="email" type="email" required /></label>
         <label>Password<input name="password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required /></label>
-        <button disabled={busy || !members}>Add member</button>
+        <button disabled={Boolean(pending) || !members}>{pending && !pending.memberId ? <Loader label="Adding member…" variant="inline" /> : 'Add member'}</button>
       </form>
     </div>
     <div className="panel">
@@ -54,11 +55,11 @@ export default function TeamPage() {
         <tbody>{members.map(member => <tr key={member.id}>
           <td><div className="account-row"><span className="avatar" aria-hidden="true">{initials(member.name)}</span><div><strong>{member.name}</strong><small>{member.email}</small></div></div></td>
           <td>{member.admin ? 'Administrator' : 'Agent'}</td><td><span className={member.active ? 'status active' : 'status'}>{member.active ? 'Active' : 'Inactive'}</span></td>
-          <td>{!member.admin && <button className="secondary" disabled={busy} onClick={() => void update(async () => {
+          <td>{!member.admin && <button className="secondary" disabled={Boolean(pending)} onClick={() => void update(async () => {
             await api('team/' + member.id, 'PATCH', { active: !member.active });
             setMembers(list => list?.map(user => user.id === member.id ? { ...user, active: !member.active } : user));
-          })}>{member.active ? 'Deactivate' : 'Activate'}</button>}</td>
-        </tr>)}</tbody></table></div> : <div className="panel-body">{error ? <button onClick={() => { setError(''); setAttempt(value => value + 1); }}>Retry</button> : <p role="status">Loading team…</p>}</div>}
+          }, member.id)}>{pending?.memberId === member.id ? <Loader label="Updating…" variant="inline" /> : member.active ? 'Deactivate' : 'Activate'}</button>}</td>
+        </tr>)}</tbody></table></div> : error ? <div className="panel-body"><button onClick={() => { setError(''); setAttempt(value => value + 1); }}>Retry</button></div> : <Loader label="Loading team…" />}
     </div>
   </section>;
 }

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { type FormEvent, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { api, errorMessage, initials, WorkspaceUser, type Chat } from '../../client';
+import Loader from '../../loader';
 
 type Message = { id: string; incoming: boolean; body: string; status: string; createdAt: string; sender?: { name: string } };
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -126,7 +127,8 @@ function Inbox() {
       </li>;
       })}</ul>
       {refreshError && <p className="error list-status" role="alert">{refreshError}</p>}
-      {!refreshError && !filtered?.length && <p className="muted list-status" role="status">{!chats ? 'Loading conversations…' : search ? 'No matching conversations.' : 'No conversations yet.'}</p>}
+      {!refreshError && (!chats ? <Loader label="Loading conversations…" /> :
+        !filtered?.length && <p className="muted list-status" role="status">{search ? 'No matching conversations.' : 'No conversations yet.'}</p>)}
     </aside>
     {contact ? <section className="chat" aria-label="Conversation">
       <header>
@@ -135,7 +137,7 @@ function Inbox() {
         <div><h2>{selected?.contactName || contact}</h2>{selected?.contactName && <small>{contact}</small>}</div>
       </header>
       <div className="messages" ref={viewport}>
-        {!threadLoaded && <p role="status">{refreshError || 'Loading conversation…'}</p>}
+        {!threadLoaded && !refreshError && <Loader label="Loading conversation…" />}
         {threadLoaded && !messages.length && <p className="muted">No messages available.</p>}
         {messages.map((message, index) => {
           const timestamp = new Date(message.createdAt);
@@ -151,7 +153,7 @@ function Inbox() {
       </div>
       <form className="composer" onSubmit={send}>
         <label><span className="sr-only">Reply</span><textarea placeholder="Write a reply…" rows={1} value={reply} maxLength={4096} disabled={!canReply || sending} onChange={event => setDraft({ contact, text: event.target.value })} /></label>
-        <button disabled={!canReply || sending || !reply.trim()}>{sending ? 'Sending…' : 'Send reply'}</button>
+        <button disabled={!canReply || sending || !reply.trim()}>{sending ? <Loader label="Sending…" variant="inline" /> : 'Send reply'}</button>
         {threadLoaded && !canReply && <small>A new customer message opens the 24-hour text reply window.</small>}
         {sendError.contact === contact && sendError.message && <small className="error" role="alert">{sendError.message}</small>}
       </form>
@@ -160,5 +162,5 @@ function Inbox() {
 }
 
 export default function InboxPage() {
-  return <Suspense fallback={<p className="page" role="status">Loading inbox…</p>}><Inbox /></Suspense>;
+  return <Suspense fallback={<Loader label="Loading inbox…" />}><Inbox /></Suspense>;
 }

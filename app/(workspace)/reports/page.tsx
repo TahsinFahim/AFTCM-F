@@ -2,6 +2,7 @@
 
 import { type FormEvent, useEffect, useState } from 'react';
 import { api, errorMessage } from '../../client';
+import Loader from '../../loader';
 
 type Report = {
   summary: { incoming: number; outgoing: number; delivered: number; failed: number };
@@ -44,7 +45,7 @@ export default function ReportsPage() {
       <label>To<input name="to" type="date" defaultValue={range.to} min={dateField(-20)} max={dateField()} required /></label>
       <button disabled={loading}>Apply dates</button>
     </form>
-    {loading && <p role="status">Loading report…</p>}
+    {loading && <Loader label="Loading report…" />}
     {error && <p className="error" role="alert">{error}</p>}
     {report && <>
       <dl className="metrics">{metrics.map(([key, label]) => <div className="panel metric" key={key}><dt>{label}</dt><dd>{report.summary[key].toLocaleString()}</dd></div>)}</dl>

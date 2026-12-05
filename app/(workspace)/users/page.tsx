@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api, errorMessage, initials, type Chat } from '../../client';
+import Loader from '../../loader';
 
 export default function UsersPage() {
   const [contacts, setContacts] = useState<Chat[]>();
@@ -29,7 +30,8 @@ export default function UsersPage() {
             <td><div className="account-row"><span className="avatar" aria-hidden="true">{initials(contact.contactName || contact.contact)}</span><strong>{contact.contactName || 'WhatsApp contact'}</strong></div></td>
             <td>{contact.contact}</td><td>{new Date(contact.createdAt).toLocaleString()}</td>
             <td><Link className="action-link" href={'/inbox?contact=' + encodeURIComponent(contact.contact)}>Open chat</Link></td>
-          </tr>)}</tbody></table></div> : <p className="panel-body muted" role="status">{!contacts ? 'Loading contacts…' : search ? 'No matching contacts.' : 'No contacts yet.'}</p>}
+          </tr>)}</tbody></table></div> : !contacts ? <Loader label="Loading contacts…" /> :
+            <p className="panel-body muted" role="status">{search ? 'No matching contacts.' : 'No contacts yet.'}</p>}
     </div>
   </section>;
 }
