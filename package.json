@@ -8,6 +8,7 @@
     "start": "next start -p 3002"
   },
   "dependencies": {
+    "mediabunny": "1.66.5",
     "next": "^16.0.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"

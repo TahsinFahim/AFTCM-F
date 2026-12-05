@@ -5,10 +5,32 @@ import Loader from '../../loader';
 
 export const maxAttachmentBytes = 4_000_000;
 const formats = [
-  { mime: 'audio/ogg;codecs=opus', type: 'audio/ogg', extension: 'ogg', voice: true },
-  { mime: 'audio/mp4;codecs=mp4a.40.2', type: 'audio/mp4', extension: 'm4a', voice: false },
-  { mime: 'audio/mp4', type: 'audio/mp4', extension: 'm4a', voice: false }
+  'audio/ogg;codecs=opus',
+  'audio/webm;codecs=opus',
+  'audio/mp4;codecs=mp4a.40.2',
+  'audio/mp4'
 ];
+
+async function prepareVoice(chunks: Blob[], format: string, signal: AbortSignal) {
+  const recording = new Blob(chunks, { type: format });
+  if (format.startsWith('audio/ogg')) return new File([recording], 'voice-message.ogg', { type: 'audio/ogg' });
+  const { ALL_FORMATS, BlobSource, BufferTarget, Conversion, Input, OggOutputFormat, Output } = await import('mediabunny');
+  signal.throwIfAborted();
+  const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(recording) });
+  try {
+    const target = new BufferTarget();
+    const output = new Output({ format: new OggOutputFormat(), target });
+    const conversion = await Conversion.init({ input, output, audio: { codec: 'opus' } });
+    signal.throwIfAborted();
+    if (!conversion.isValid) throw new Error('Cannot produce an Opus recording.');
+    const cancel = () => { void conversion.cancel().catch(() => {}); };
+    signal.addEventListener('abort', cancel, { once: true });
+    try { await conversion.execute(); }
+    finally { signal.removeEventListener('abort', cancel); }
+    if (!target.buffer?.byteLength) throw new Error('Empty recording.');
+    return new File([target.buffer], 'voice-message.ogg', { type: 'audio/ogg' });
+  } finally { input.dispose(); }
+}
 
 type Capture = { stream: MediaStream; recorder?: MediaRecorder };
 type Props = {
@@ -43,7 +65,7 @@ export default function VoiceRecorder({ disabled, onBusy, onFile, onError }: Pro
   async function start() {
     if (disabled || request.current) return;
     onError('');
-    const format = typeof MediaRecorder !== 'undefined' && formats.find(item => MediaRecorder.isTypeSupported(item.mime));
+    const format = typeof MediaRecorder !== 'undefined' && formats.find(item => MediaRecorder.isTypeSupported(item));
     if (!navigator.mediaDevices?.getUserMedia || !format) {
       onError('Voice recording is unavailable in this browser. You can still attach an audio file.');
       return;
@@ -53,14 +75,14 @@ export default function VoiceRecorder({ disabled, onBusy, onFile, onError }: Pro
     setPhase('permission');
     onBusy(true);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
       if (controller.signal.aborted) {
         stream.getTracks().forEach(track => track.stop());
         return;
       }
       const active: Capture = { stream };
       capture.current = active;
-      const recorder = new MediaRecorder(stream, { mimeType: format.mime, audioBitsPerSecond: 64_000 });
+      const recorder = new MediaRecorder(stream, { mimeType: format, audioBitsPerSecond: 64_000 });
       active.recorder = recorder;
       const chunks: Blob[] = [];
       let size = 0;
@@ -75,14 +97,28 @@ export default function VoiceRecorder({ disabled, onBusy, onFile, onError }: Pro
         reset(active);
         onError('Recording was interrupted. Try recording again.');
       };
-      recorder.onstop = () => {
+      recorder.onstop = async () => {
         if (capture.current !== active) return;
-        reset(active);
+        stream.getTracks().forEach(track => track.stop());
         if (!size || size > maxAttachmentBytes) {
+          reset();
           onError(size ? 'Recording exceeded 4 MB. Record a shorter message.' : 'No audio was recorded. Try again.');
           return;
         }
-        onFile(new File(chunks, 'voice-message.' + format.extension, { type: format.type }), format.voice);
+        setPhase('finishing');
+        try {
+          const file = await prepareVoice(chunks, format, controller.signal);
+          if (controller.signal.aborted || capture.current !== active) return;
+          if (file.size > maxAttachmentBytes) {
+            onError('Recording exceeded 4 MB. Record a shorter message.');
+            return;
+          }
+          onFile(file, true);
+        } catch {
+          if (!controller.signal.aborted) onError('Could not prepare this recording. Try recording again or attach an audio file.');
+        } finally {
+          if (capture.current === active) reset();
+        }
       };
       recorder.start(1000);
       setPhase('recording');
