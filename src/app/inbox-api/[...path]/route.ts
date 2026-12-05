@@ -19,7 +19,8 @@ async function proxy(request: Request, context: RouteContext<'/inbox-api/[...pat
   const isAttachment = path.length === 3 && resource === 'chats' && validId && action === 'attachment';
   const isSeen = path.length === 3 && resource === 'chats' && validId && action === 'seen';
   const isWorkflow = path.length === 3 && resource === 'chats' && validId && action === 'workflow';
-  const allowedMethods = isMedia ? ['GET'] : isWorkflow ? ['PATCH'] : isAttachment || isSeen ? ['POST'] : path.length === 1 && Object.hasOwn(methods, resource)
+  const isOpen = path.length === 3 && resource === 'chats' && validId && action === 'open';
+  const allowedMethods = isMedia ? ['GET'] : isWorkflow ? ['PATCH'] : isAttachment || isSeen || isOpen ? ['POST'] : path.length === 1 && Object.hasOwn(methods, resource)
     ? methods[resource]
     : path.length === 2 && validId
       ? resource === 'chats' ? ['GET', 'POST'] : resource === 'team' ? ['PATCH'] : undefined
@@ -45,6 +46,7 @@ async function proxy(request: Request, context: RouteContext<'/inbox-api/[...pat
   }
 
   try {
+    const started = performance.now();
     const url = new URL(`/api/${path.map(encodeURIComponent).join('/')}`, base);
     url.search = new URL(request.url).search;
     const upstream = await fetch(url, {
@@ -57,6 +59,9 @@ async function proxy(request: Request, context: RouteContext<'/inbox-api/[...pat
     });
 
     const outgoing = new Headers(responseHeaders);
+    const upstreamTiming = upstream.headers.get('server-timing');
+    const proxyTiming = `proxy_upstream;dur=${(performance.now() - started).toFixed(1)}`;
+    outgoing.set('Server-Timing', upstreamTiming ? `${proxyTiming}, ${upstreamTiming}` : proxyTiming);
     const contentType = upstream.headers.get('content-type');
     if (contentType) outgoing.set('content-type', contentType);
     if (isMedia) {

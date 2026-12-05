@@ -7,6 +7,7 @@ import { api, errorMessage, WorkspaceUser, type Chat, type QuickReply } from '..
 import Loader from '../../../components/loader';
 import VoiceRecorder, { maxAttachmentBytes } from './_components/voice-recorder';
 import ChatWorkflowControls from './_components/chat-workflow';
+import { pollWhileVisible } from './_hooks/poll-while-visible';
 
 type Attachment = { kind: 'image' | 'document' | 'video'; filename?: string | null; available: boolean };
 type Quote = { id: string; incoming: boolean; body: string; contactName?: string | null; attachmentFilename?: string | null; sender?: { name: string } | null };
@@ -19,8 +20,10 @@ const deliveryLabels: Record<string, string> = {
 const inboxFilters = ['Mine', 'Unassigned', 'All', 'Unread', 'Resolved', 'All Assigned'] as const;
 type InboxFilter = typeof inboxFilters[number];
 type Page<T> = { items: T[]; nextCursor: string | null };
+type OpenThread = Page<Message> & { chat: Chat };
+const threadCacheTtl = 30_000;
+const threadCacheSize = 8;
 type ConversationPage = Page<Chat> & {
-  selected: Chat | null;
   counts: { mine: number; unassigned: number; all: number; unread: number; assignedUnread: number } | null;
 };
 
@@ -114,7 +117,9 @@ function Inbox() {
   const contact = useSearchParams().get('contact') ?? '';
   const [conversations, setConversations] = useState<{ key: string; page: ConversationPage }>();
   const [extraChats, setExtraChats] = useState<{ key: string; page: Page<Chat> }>();
-  const [thread, setThread] = useState<{ contact: string; page: Page<Message> }>();
+  const [thread, setThread] = useState<OpenThread>();
+  const threadCache = useRef(new Map<string, { thread: OpenThread; at: number }>());
+  const openTiming = useRef<{ contact: string; started: number }>(null);
   const [olderMessages, setOlderMessages] = useState<{ contact: string; page: Page<Message> }>();
   const [loadingChats, setLoadingChats] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
@@ -136,29 +141,36 @@ function Inbox() {
   const [recording, setRecording] = useState(false);
   const [sending, setSending] = useState(false);
   const [refreshError, setRefreshError] = useState('');
-  const [threadError, setThreadError] = useState('');
+  const [threadFailure, setThreadFailure] = useState<{ contact: string; message: string }>();
   const [sendError, setSendError] = useState({ contact: '', message: '' });
   const viewport = useRef<HTMLDivElement>(null);
   const pendingReply = useRef<{ contact: string; text: string; id: string; replyToId?: string } | null>(null);
   const markingSeen = useRef(new Set<string>());
   const replyInput = useRef<HTMLTextAreaElement>(null);
   const openedContact = useRef('');
-  const threadLoaded = thread?.contact === contact;
+  const cached = threadCache.current.get(contact);
+  const verified = thread?.chat.contact === contact;
+  const threadError = threadFailure?.contact === contact ? threadFailure.message : '';
+  const activeThread = verified ? thread
+    : cached && Date.now() - cached.at < threadCacheTtl ? cached.thread : undefined;
+  const threadLoaded = Boolean(activeThread);
   const history = olderMessages?.contact === contact ? olderMessages.page : undefined;
-  const messages = threadLoaded ? mergePages(history?.items ?? [], thread.page.items, message => message.id) : [];
+  const messages = activeThread ? mergePages(history?.items ?? [], activeThread.items, message => message.id) : [];
   const latestIncoming = messages.findLast(message => message.incoming);
   const isAdmin = Boolean(user?.admin);
   const showAllAssigned = isAdmin && filter === 'All Assigned';
-  const conversationKey = new URLSearchParams({ paged: '1', filter, search: listSearch,
-    ...(showAllAssigned ? { scope: 'assigned' } : {}) }).toString();
+  const conversationKey = new URLSearchParams({
+    paged: '1', filter, search: listSearch,
+    ...(showAllAssigned ? { scope: 'assigned' } : {})
+  }).toString();
   const conversationPage = conversations?.key === conversationKey ? conversations.page : undefined;
   const moreChats = extraChats?.key === conversationKey ? extraChats.page : undefined;
   const filtered = conversationPage ? mergePages(moreChats?.items ?? [], conversationPage.items, chat => chat.contact)
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.contact.localeCompare(a.contact)) : undefined;
-  const selected = conversationPage?.selected?.contact === contact ? conversationPage.selected : undefined;
+  const selected = activeThread?.chat;
   const lastIncomingAt = selected?.latestIncomingAt ?? latestIncoming?.createdAt;
   const replyWindowOpen = Boolean(lastIncomingAt && Date.now() - Date.parse(lastIncomingAt) < 86_400_000);
-  const canReply = Boolean(selected && user && replyWindowOpen && !selected.resolvedAt &&
+  const canReply = Boolean(verified && selected && user && replyWindowOpen && !selected.resolvedAt &&
     (user.admin || selected.assignedToId === user.id));
   const counts = conversations?.page.counts;
   const unreadChats = counts?.unread ?? 0;
@@ -179,7 +191,7 @@ function Inbox() {
   const term = searchOpen ? chatSearch.value.trim() : '';
   const result = searchResult?.contact === contact && searchResult.term === term ? searchResult : undefined;
   const visibleMessages = selected ? (term ? result?.page?.items ?? [] : messages) : [];
-  const beforeMessage = term ? result?.page?.nextCursor : history ? history.nextCursor : threadLoaded ? thread.page.nextCursor : null;
+  const beforeMessage = term ? result?.page?.nextCursor : history ? history.nextCursor : activeThread?.nextCursor;
   const beforeChat = moreChats ? moreChats.nextCursor : conversationPage?.nextCursor;
   const historyKey = JSON.stringify([contact, term]);
 
@@ -192,48 +204,58 @@ function Inbox() {
     setExtraChats(undefined);
     return () => chatPageRequest.current?.abort();
   }, [conversationKey, workflowRefresh]);
-  useEffect(() => { setOlderMessages(undefined); }, [contact]);
+  useEffect(() => {
+    setOlderMessages(undefined);
+    setThread(current => current?.chat.contact === contact ? current : undefined);
+  }, [contact]);
   useEffect(() => () => historyPageRequest.current?.abort(), [historyKey]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    if (openedContact.current !== contact) openedContact.current = '';
-    async function refresh() {
-      try {
-        if (contact && (openedContact.current === contact || document.visibilityState === 'visible')) {
-          const path = 'chats/' + encodeURIComponent(contact);
-          try {
-            if (openedContact.current !== contact) {
-              await api(path + '/workflow', 'PATCH', { action: 'open' }, controller.signal);
-              if (controller.signal.aborted) return;
-              openedContact.current = contact;
-            }
-            const latest = await api<Page<Message>>(path + '?paged=1', 'GET', undefined, controller.signal);
-            if (controller.signal.aborted) return;
-            setThread({ contact, page: latest });
-            setThreadError('');
-          } catch (failure) {
-            if (controller.signal.aborted) return;
-            setThread(undefined);
-            setThreadError(errorMessage(failure));
-          }
-        }
-        const query = new URLSearchParams(conversationKey);
-        if (contact) query.set('selected', contact);
-        const page = await api<ConversationPage>('chats?' + query, 'GET', undefined, controller.signal);
-        if (controller.signal.aborted) return;
-        setConversations({ key: conversationKey, page });
-        setRefreshError('');
-      } catch (failure) {
-        if (!controller.signal.aborted) setRefreshError(errorMessage(failure));
-      } finally {
-        if (!controller.signal.aborted) timer = setTimeout(refresh, 3500);
-      }
+  useEffect(() => pollWhileVisible(async signal => {
+    try {
+      const page = await api<ConversationPage>('chats?' + conversationKey, 'GET', undefined, signal);
+      if (signal.aborted) return;
+      setConversations({ key: conversationKey, page });
+      setRefreshError('');
+    } catch (failure) {
+      if (!signal.aborted) setRefreshError(errorMessage(failure));
     }
-    void refresh();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [contact, sending, workflowRefresh, conversationKey]);
+  }, 3500), [contact, sending, workflowRefresh, conversationKey]);
+
+  useEffect(() => {
+    if (openedContact.current !== contact) openedContact.current = '';
+    setThreadFailure(undefined);
+    if (!contact) return;
+    const path = 'chats/' + encodeURIComponent(contact);
+    return pollWhileVisible(async signal => {
+      try {
+        const latest = openedContact.current === contact
+          ? await api<OpenThread>(path + '?paged=1&summary=1', 'GET', undefined, signal)
+          : await api<OpenThread>(path + '/open', 'POST', {}, signal);
+        if (signal.aborted) return;
+        openedContact.current = contact;
+        const cache = threadCache.current;
+        cache.delete(contact);
+        cache.set(contact, { thread: latest, at: Date.now() });
+        if (cache.size > threadCacheSize) cache.delete(cache.keys().next().value!);
+        setThread(latest);
+        setThreadFailure(undefined);
+      } catch (failure) {
+        if (signal.aborted) return;
+        threadCache.current.delete(contact);
+        openedContact.current = '';
+        setThread(undefined);
+        setOlderMessages(undefined);
+        setThreadFailure({ contact, message: errorMessage(failure) });
+      }
+    }, 3500);
+  }, [contact, sending, workflowRefresh]);
+
+  useLayoutEffect(() => {
+    const timing = openTiming.current;
+    if (timing?.contact !== contact || !threadLoaded) return;
+    performance.measure('inbox-chat-ready', { start: timing.started });
+    openTiming.current = null;
+  }, [contact, threadLoaded]);
 
   useEffect(() => {
     if (!term && viewport.current && (scrolledContact.current !== contact || followLatest.current)) {
@@ -265,7 +287,7 @@ function Inbox() {
   }, [contact, term]);
 
   useEffect(() => {
-    if (!contact || !incomingId || !selected?.unreadCount || term) return;
+    if (!verified || !contact || !incomingId || !selected?.unreadCount || term) return;
     function markSeen() {
       if (document.visibilityState !== 'visible' || !incomingId || markingSeen.current.has(incomingId)) return;
       markingSeen.current.add(incomingId);
@@ -273,10 +295,19 @@ function Inbox() {
         .then(() => {
           const clearUnread = (list?: Chat[]) => list?.map(chat => chat.contact === contact && chat.latestIncomingId === incomingId
             ? { ...chat, unreadCount: 0 } : chat);
-          setConversations(current => current && { ...current, page: { ...current.page,
-            items: clearUnread(current.page.items) ?? [],
-            selected: current.page.selected ? clearUnread([current.page.selected])?.[0] ?? null : null } });
+          setConversations(current => current && {
+            ...current, page: {
+              ...current.page,
+              items: clearUnread(current.page.items) ?? []
+            }
+          });
           setExtraChats(current => current && { ...current, page: { ...current.page, items: clearUnread(current.page.items) ?? [] } });
+          const cachedThread = threadCache.current.get(contact);
+          if (cachedThread && cachedThread.thread.chat.latestIncomingId === incomingId) {
+            cachedThread.thread = { ...cachedThread.thread, chat: { ...cachedThread.thread.chat, unreadCount: 0 } };
+          }
+          setThread(current => current?.chat.contact === contact && current.chat.latestIncomingId === incomingId
+            ? { ...current, chat: { ...current.chat, unreadCount: 0 } } : current);
         })
         .catch(() => { /* The next inbox refresh retries the read receipt. */ })
         .finally(() => markingSeen.current.delete(incomingId));
@@ -284,7 +315,7 @@ function Inbox() {
     markSeen();
     document.addEventListener('visibilitychange', markSeen);
     return () => document.removeEventListener('visibilitychange', markSeen);
-  }, [contact, incomingId, selected, term]);
+  }, [contact, incomingId, selected, term, verified]);
 
   async function loadMoreChats() {
     if (!beforeChat || loadingChats) return;
@@ -297,9 +328,11 @@ function Inbox() {
       query.set('before', beforeChat);
       const page = await api<ConversationPage>('chats?' + query, 'GET', undefined, controller.signal);
       if (controller.signal.aborted) return;
-      setExtraChats(current => ({ key: conversationKey, page: {
-        ...page, items: mergePages(current?.key === conversationKey ? current.page.items : [], page.items, chat => chat.contact)
-      } }));
+      setExtraChats(current => ({
+        key: conversationKey, page: {
+          ...page, items: mergePages(current?.key === conversationKey ? current.page.items : [], page.items, chat => chat.contact)
+        }
+      }));
     } catch (failure) {
       if (!controller.signal.aborted) setPaginationError({ key: conversationKey, message: errorMessage(failure) });
     } finally {
@@ -323,9 +356,11 @@ function Inbox() {
           : current);
       } else {
         if (viewport.current) historyAnchor.current = { contact, height: viewport.current.scrollHeight, top: viewport.current.scrollTop };
-        setOlderMessages({ contact, page: {
-          ...page, items: mergePages(page.items, messages, message => message.id)
-        } });
+        setOlderMessages({
+          contact, page: {
+            ...page, items: mergePages(page.items, messages, message => message.id)
+          }
+        });
       }
     } catch (failure) {
       if (!controller.signal.aborted) setPaginationError({ key: historyKey, message: errorMessage(failure) });
@@ -425,19 +460,22 @@ function Inbox() {
         const count = chat.unreadCount ?? 0;
         const unread = count > 0;
         return <li key={chat.contact}>
-        <Link href={'/inbox?contact=' + encodeURIComponent(chat.contact)} scroll={false} aria-current={contact === chat.contact ? 'true' : undefined} className={unread ? 'unread' : undefined}>
-          <span className="avatar contact-avatar" aria-hidden="true">{avatarLetter(chat.contactName || chat.contact)}</span>
-          <span className="conversation-preview"><span className="conversation-summary"><span className="conversation-name">{chat.contactName || chat.contact}{unread && <span className="sr-only">, unread</span>}</span>
-            <time dateTime={chat.createdAt}>{activityLabel(chat.createdAt)}</time></span>
-            <span className="conversation-summary"><small>{chat.body}</small>
-              {unread && <span className="unread-count" aria-label={`${count} unread messages`}>{count > 99 ? '99+' : count}</span>}
+          <Link href={'/inbox?contact=' + encodeURIComponent(chat.contact)} scroll={false} aria-current={contact === chat.contact ? 'true' : undefined} className={unread ? 'unread' : undefined}
+            onNavigate={() => {
+              if (contact !== chat.contact) openTiming.current = { contact: chat.contact, started: performance.now() };
+            }}>
+            <span className="avatar contact-avatar" aria-hidden="true">{avatarLetter(chat.contactName || chat.contact)}</span>
+            <span className="conversation-preview"><span className="conversation-summary"><span className="conversation-name">{chat.contactName || chat.contact}{unread && <span className="sr-only">, unread</span>}</span>
+              <time dateTime={chat.createdAt}>{activityLabel(chat.createdAt)}</time></span>
+              <span className="conversation-summary"><small>{chat.body}</small>
+                {unread && <span className="unread-count" aria-label={`${count} unread messages`}>{count > 99 ? '99+' : count}</span>}
+              </span>
+              {(chat.resolvedAt || (showAllAssigned && chat.assignedToName)) && <small className="conversation-assignment">
+                {[showAllAssigned && chat.assignedToName && `Assigned to ${chat.assignedToName}`, chat.resolvedAt && 'Resolved'].filter(Boolean).join(' · ')}
+              </small>}
             </span>
-            {(chat.resolvedAt || (showAllAssigned && chat.assignedToName)) && <small className="conversation-assignment">
-              {[showAllAssigned && chat.assignedToName && `Assigned to ${chat.assignedToName}`, chat.resolvedAt && 'Resolved'].filter(Boolean).join(' · ')}
-            </small>}
-          </span>
-        </Link>
-      </li>;
+          </Link>
+        </li>;
       })}</ul>
       {refreshError && <p className="error list-status" role="alert">{refreshError}</p>}
       {beforeChat && <button className="secondary inbox-load-more" disabled={loadingChats} onClick={() => void loadMoreChats()}>
@@ -492,11 +530,11 @@ function Inbox() {
         {searchOpen && <input className="chat-search-input" type="search" aria-label="Search messages in this chat"
           autoFocus maxLength={100} placeholder="Search messages or filenames"
           value={chatSearch.value} onChange={event => setChatSearch({ contact, value: event.target.value })} />}
-        {selected && user && <ChatWorkflowControls key={`workflow-${contact}`} chat={selected} user={user} disabled={sending || recording}
+        {selected && user && <ChatWorkflowControls key={`workflow-${contact}`} chat={selected} user={user} disabled={!verified || sending || recording}
           onRefresh={() => setWorkflowRefresh(value => value + 1)}
           onChange={state => {
-            setConversations(current => current?.page.selected?.contact === contact
-              ? { ...current, page: { ...current.page, selected: { ...current.page.selected, ...state } } } : current);
+            threadCache.current.delete(contact);
+            setThread(current => current?.chat.contact === contact ? { ...current, chat: { ...current.chat, ...state } } : current);
             setWorkflowRefresh(value => value + 1);
           }} />}
       </header>
@@ -524,8 +562,8 @@ function Inbox() {
               {message.attachment ? <MessageMedia id={message.id} attachment={message.attachment}
                 caption={message.incoming && message.body !== `[${message.attachment.kind}]` ? message.body : undefined} /> :
                 message.audioAvailable || (message.incoming && message.body === '[audio]')
-                ? <VoiceMessage id={message.id} available={message.audioAvailable} />
-                : <div>{message.body}</div>}
+                  ? <VoiceMessage id={message.id} available={message.audioAvailable} />
+                  : <div>{message.body}</div>}
               <div className="message-meta">
                 <small>{[message.sender?.name, timeFormat.format(timestamp)].filter(Boolean).join(' · ')}</small>
                 {!message.incoming && <span className={`delivery-state delivery-state--${message.status}`} title={deliveryLabels[message.status] ?? message.status}>
@@ -591,7 +629,7 @@ function Inbox() {
             {sending ? <Loader label="Sending…" variant="inline" /> : <span aria-hidden="true">➤</span>}
           </button>
         </div>
-        {threadLoaded && selected && !canReply && <small>{selected.resolvedAt ? 'Reopen this conversation to reply.' :
+        {verified && selected && !canReply && <small>{selected.resolvedAt ? 'Reopen this conversation to reply.' :
           !replyWindowOpen ? 'A new customer message opens the 24-hour reply window.' :
             selected.assignedToId ? 'Only the assigned team member or an administrator can reply.' : 'Assign this conversation to yourself to reply.'}</small>}
         {sendError.contact === contact && sendError.message && <small className="error" role="alert">{sendError.message}</small>}
