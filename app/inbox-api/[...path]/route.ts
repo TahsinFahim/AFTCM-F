@@ -12,9 +12,10 @@ const methods: Record<string, readonly string[]> = {
 
 async function proxy(request: Request, context: RouteContext<'/inbox-api/[...path]'>) {
   const { path } = await context.params;
-  const [resource, id] = path;
+  const [resource, id, action] = path;
   const validId = id && id !== '.' && id !== '..' && !/[\\/%]/.test(id);
-  const allowedMethods = path.length === 1 && Object.hasOwn(methods, resource)
+  const isAudio = path.length === 3 && resource === 'messages' && validId && action === 'audio';
+  const allowedMethods = isAudio ? ['GET'] : path.length === 1 && Object.hasOwn(methods, resource)
     ? methods[resource]
     : path.length === 2 && validId
       ? resource === 'chats' ? ['GET', 'POST'] : resource === 'team' ? ['PATCH'] : undefined
@@ -31,7 +32,7 @@ async function proxy(request: Request, context: RouteContext<'/inbox-api/[...pat
   }
 
   const headers = new Headers();
-  for (const name of ['content-type', 'cookie']) {
+  for (const name of isAudio ? ['cookie', 'range'] : ['content-type', 'cookie']) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }
@@ -51,6 +52,14 @@ async function proxy(request: Request, context: RouteContext<'/inbox-api/[...pat
     const outgoing = new Headers(responseHeaders);
     const contentType = upstream.headers.get('content-type');
     if (contentType) outgoing.set('content-type', contentType);
+    if (isAudio) {
+      for (const name of ['content-range', 'accept-ranges', 'x-content-type-options']) {
+        const value = upstream.headers.get(name);
+        if (value) outgoing.set(name, value);
+      }
+      const length = upstream.headers.get('content-length');
+      if (length && !upstream.headers.has('content-encoding')) outgoing.set('content-length', length);
+    }
     for (const cookie of upstream.headers.getSetCookie()) outgoing.append('set-cookie', cookie);
     return new Response(upstream.body, { status: upstream.status, headers: outgoing });
   } catch {

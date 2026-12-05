@@ -86,6 +86,9 @@ small, .muted { color: var(--muted); }
 .messages article { width: fit-content; max-width: min(88%, 40rem); border: 1px solid var(--line); border-radius: .85rem .85rem .85rem .25rem; padding: .65rem .85rem; background: white; white-space: pre-wrap; }
 .messages .outgoing { align-self: flex-end; background: #e2e9ff; border-color: #d4defb; border-radius: .85rem .85rem .25rem .85rem; }
 .messages small { display: block; margin-top: .25rem; font-size: .75rem; }
+.voice-message audio { display: block; width: min(17rem, 55vw); max-width: 100%; }
+.voice-error { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; margin-top: .35rem; }
+.voice-error button { padding: .3rem .55rem; font-size: .75rem; }
 .composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .65rem; align-items: end; border-top: 1px solid var(--line); }
 .composer textarea { min-height: 2.65rem; background: #f4f6fb; border-color: var(--line); }
 .composer small { grid-column: 1 / -1; }

@@ -6,7 +6,7 @@ import { type FormEvent, Suspense, useContext, useEffect, useRef, useState } fro
 import { api, errorMessage, initials, WorkspaceUser, type Chat } from '../../client';
 import Loader from '../../loader';
 
-type Message = { id: string; incoming: boolean; body: string; status: string; createdAt: string; sender?: { name: string } };
+type Message = { id: string; incoming: boolean; body: string; status: string; createdAt: string; audioAvailable?: boolean; sender?: { name: string } };
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
@@ -18,6 +18,23 @@ function activityLabel(value: string) {
 function readSeenMessages(key: string): Record<string, string> {
   try { return JSON.parse(localStorage.getItem(key) ?? '{}') ?? {}; }
   catch { return {}; }
+}
+
+function VoiceMessage({ id, available }: { id: string; available?: boolean }) {
+  const [failed, setFailed] = useState(false);
+  const player = useRef<HTMLAudioElement>(null);
+  if (!available) return <div>Audio unavailable</div>;
+  return <div className="voice-message">
+    <audio ref={player} aria-label="Voice message" controls preload="none"
+      src={'/inbox-api/messages/' + encodeURIComponent(id) + '/audio'} onError={() => setFailed(true)} onPlaying={() => setFailed(false)} />
+    {failed && <div className="voice-error">
+      <small role="status">Audio could not be loaded.</small>
+      <button type="button" className="secondary" onClick={() => {
+        player.current?.load();
+        void player.current?.play().catch(() => setFailed(true));
+      }}>Retry audio</button>
+    </div>}
+  </div>;
 }
 
 function Inbox() {
@@ -145,7 +162,9 @@ function Inbox() {
           return <div className="message-row" key={message.id}>
             {isNewDay && <div className="message-date">{timestamp.toDateString() === new Date().toDateString() ? 'Today' : dateFormat.format(timestamp)}</div>}
             <article className={message.incoming ? 'incoming' : 'outgoing'}>
-              <div>{message.body}</div>
+              {message.audioAvailable || (message.incoming && message.body === '[audio]')
+                ? <VoiceMessage id={message.id} available={message.audioAvailable} />
+                : <div>{message.body}</div>}
               <small>{[message.sender?.name, timeFormat.format(timestamp), !message.incoming && message.status].filter(Boolean).join(' · ')}</small>
             </article>
           </div>;
