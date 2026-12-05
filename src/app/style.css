@@ -89,8 +89,9 @@ html:has(.inbox), body:has(.inbox) { overflow: hidden; }
 .conversation-name { font-weight: 400; }
 .unread .conversation-name { font-weight: 700; }
 .conversation-summary time { flex: none; font-size: .7rem; color: var(--muted); }
-.channel-badge { display: inline-grid; place-items: center; width: 1.15rem; height: 1.15rem; margin-inline-end: .35rem; border-radius: 50%; background: #e1f4e8; color: #175c39; font-size: .65rem; font-weight: 700; }
-.channel-badge[data-channel="Messenger"] { background: #e5eeff; color: #174fa5; }
+.channel-badge { display: inline-flex; width: .875rem; height: .875rem; margin-inline-end: .35rem; vertical-align: -.125em; color: #12834b; }
+.channel-badge svg { width: 100%; height: 100%; }
+.channel-badge[data-channel="Messenger"] { color: #0866ff; }
 .conversation-assignment { justify-self: start; max-width: 100%; margin-top: .15rem; padding: .1rem .45rem; border-radius: .35rem; background: #edf4ef; color: var(--muted); font-size: .72rem; }
 .unread-count { flex-shrink: 0; min-width: 1.15rem; padding: .08rem .28rem; border-radius: 1rem; background: var(--accent); color: white; text-align: center; font-size: .72rem; }
 .inbox-filters { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .65rem; }

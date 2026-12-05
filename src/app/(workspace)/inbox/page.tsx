@@ -6,6 +6,7 @@ import { type FormEvent, Suspense, useContext, useEffect, useLayoutEffect, useRe
 import { api, errorMessage, WorkspaceUser, type Chat, type QuickReply } from '../../client';
 import Loader from '../../../components/loader';
 import { ChannelSelect, contactLabel, isMessengerContact } from '../../../components/channel-select';
+import ChannelBadge from '../../../components/channel-badge';
 import VoiceRecorder from './_components/voice-recorder';
 import AttachmentPicker from './_components/attachment-picker';
 import ChatWorkflowControls from './_components/chat-workflow';
@@ -514,7 +515,7 @@ function Inbox() {
             <span className="avatar contact-avatar" aria-hidden="true">{avatarLetter(chatLabel)}</span>
             <span className="conversation-preview"><span className="conversation-summary"><span className="conversation-name">{chatLabel}{unread && <span className="sr-only">, unread</span>}</span>
               <time dateTime={chat.createdAt}>{activityLabel(chat.createdAt)}</time></span>
-              <span className="conversation-summary"><small><span className="channel-badge" data-channel={channelName} title={channelName}><span aria-hidden="true">{channelName[0]}</span><span className="sr-only">{channelName}: </span></span>{chat.body}</small>
+              <span className="conversation-summary"><small><ChannelBadge channel={channelName} />{chat.body}</small>
                 {unread && <span className="unread-count" aria-label={`${count} unread messages`}>{count > 99 ? '99+' : count}</span>}
               </span>
               {(chat.resolvedAt || (showAllAssigned && chat.assignedToName)) && <small className="conversation-assignment">
