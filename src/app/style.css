@@ -58,10 +58,12 @@ small, .muted { color: var(--muted); }
 .account-row { display: flex; align-items: center; gap: .7rem; }
 .account-row > div { min-width: 0; overflow-wrap: anywhere; }
 .dashboard-main { min-width: 0; }
-.dashboard:has(.inbox) { height: 100dvh; min-height: 0; }
+.dashboard:has(.inbox) { height: 100dvh; min-height: 0; grid-template-rows: minmax(0, 1fr); overflow: clip; }
+html:has(.inbox), body:has(.inbox) { overflow: hidden; }
 .dashboard-main:has(.inbox) { display: flex; flex-direction: column; min-height: 0; }
 .inbox { display: grid; grid-template-columns: clamp(17rem, 32vw, 27rem) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1; min-height: 0; }
 .conversation-list { background: white; border-right: 1px solid var(--line); overflow: auto; }
+.inbox :is(.conversation-list, .messages, .composer) { position: relative; overscroll-behavior-y: contain; }
 .inbox :is(.conversation-list, .messages) { scrollbar-width: thin; scrollbar-color: #aebeb6 transparent; }
 @supports selector(::-webkit-scrollbar) {
   .inbox :is(.conversation-list, .messages) { scrollbar-width: auto; scrollbar-color: auto; }
@@ -229,7 +231,7 @@ tr:last-child td { border-bottom: 0; }
   grid-template-columns: 6rem minmax(0, 1fr);
   background: white;
 }
-.dashboard:has(.inbox) .navigation { background: #151e30; }
+.dashboard:has(.inbox) .navigation { background: #151e30; overflow: auto; overscroll-behavior-y: contain; }
 .dashboard:has(.inbox) .navigation nav a { min-height: 4.3rem; align-content: center; color: white; }
 .dashboard:has(.inbox) .navigation nav a[aria-current="page"] { background: #008435; }
 .dashboard:has(.inbox) .account .avatar { border-radius: 50%; }

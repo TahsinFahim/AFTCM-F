@@ -398,7 +398,7 @@ function Inbox() {
     setAttachment(current => current?.contact === contact ? {
       ...current, files: current.files.map(item => ({ ...item, id: crypto.randomUUID() }))
     } : current);
-    replyInput.current?.focus();
+    replyInput.current?.focus({ preventScroll: true });
   }
 
   const quickRepliesDisabled = !canReply || sending || recording || Boolean(picked);
@@ -422,7 +422,7 @@ function Inbox() {
     }
     setSendError({ contact, message: '' });
     setDraft({ contact, text });
-    replyInput.current?.focus();
+    replyInput.current?.focus({ preventScroll: true });
   }
 
   async function send(event: FormEvent<HTMLFormElement>) {
