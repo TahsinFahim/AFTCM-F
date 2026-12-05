@@ -63,6 +63,8 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
     finally { setBusy(false); }
   }
 
+  if (user === undefined && !error) return <Loader label="Checking session…" variant="screen" />;
+
   if (!user) return <main className="signin">
     <section className="login-card">
       <span className="brand-mark" aria-hidden="true">O</span>
@@ -71,7 +73,7 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
         <label>Email<input name="email" type="email" autoComplete="username" required /></label>
         <label>Password<input name="password" type="password" autoComplete="current-password" minLength={12} maxLength={128} required /></label>
         <button disabled={busy}>{busy ? <Loader label="Signing in…" variant="inline" /> : 'Sign in'}</button>
-      </form> : error ? <button onClick={() => void loadSession()}>Retry</button> : <Loader label="Checking session…" />}
+      </form> : <button onClick={() => void loadSession()}>Retry</button>}
       {error && <p role="alert" className="error">{error}</p>}
       <a href="/privacy-policy">Privacy policy</a>
     </section>
