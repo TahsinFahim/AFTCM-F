@@ -60,14 +60,25 @@ function AttachmentPreview({ file }: { file: File }) {
 
 function IncomingMedia({ id, attachment, body }: { id: string; attachment: Attachment; body: string }) {
   const [failed, setFailed] = useState(false);
+  const preview = useRef<HTMLDialogElement>(null);
   const url = '/inbox-api/messages/' + encodeURIComponent(id) + '/attachment';
   const { kind, filename, available } = attachment;
   const label = attachmentLabels[kind];
   return <div className="incoming-media">
     {!available || failed ? <span role="status">{filename || label} unavailable</span> :
-      kind === 'image' ? <a href={url} target="_blank" rel="noopener noreferrer" aria-label="Open full-size image">
-        <img src={url} alt="Image shared in this conversation" loading="lazy" onError={() => setFailed(true)} />
-      </a> : kind === 'video' ? <video src={url} aria-label="Video shared in this conversation" controls preload="none" onError={() => setFailed(true)} /> :
+      kind === 'image' ? <>
+        <button className="image-preview-trigger" type="button" aria-label="Open full-size image" aria-haspopup="dialog"
+          onClick={() => preview.current?.showModal()}>
+          <img src={url} alt="Image shared in this conversation" loading="lazy" onError={() => setFailed(true)} />
+        </button>
+        <dialog className="image-preview-dialog" ref={preview} aria-label="Full-size image"
+          onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+          <div className="image-preview-panel">
+            <button type="button" className="secondary" autoFocus onClick={() => preview.current?.close()}>Close</button>
+            <img src={url} alt="Full-size image shared in this conversation" loading="lazy" />
+          </div>
+        </dialog>
+      </> : kind === 'video' ? <video src={url} aria-label="Video shared in this conversation" controls preload="none" onError={() => setFailed(true)} /> :
         <a className="action-link" href={url} download={filename || 'Attachment'}>Download {filename || 'file'}</a>}
     {body !== `[${kind}]` && <div>{body}</div>}
   </div>;
