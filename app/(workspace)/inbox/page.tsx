@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { type FormEvent, Suspense, useContext, useEffect, useRef, useState } from 'react';
-import { api, errorMessage, initials, WorkspaceUser, type Chat } from '../../client';
+import { api, errorMessage, WorkspaceUser, type Chat } from '../../client';
 import Loader from '../../loader';
 import VoiceRecorder, { maxAttachmentBytes } from './voice-recorder';
 import ChatWorkflowControls from './chat-workflow';
@@ -16,8 +16,17 @@ const deliveryLabels: Record<string, string> = {
   pending: 'Sending', accepted: 'Submitted', sent: 'Sent', delivered: 'Delivered',
   read: 'Read', failed: 'Failed', unconfirmed: 'Delivery unconfirmed'
 };
-const inboxFilters = ['All', 'Unread', 'Mine', 'Unassigned', 'Resolved', 'All Assigned'] as const;
+const inboxFilters = ['Mine', 'Unassigned', 'All', 'Unread', 'Resolved', 'All Assigned'] as const;
 type InboxFilter = typeof inboxFilters[number];
+const quickReplies = [
+  { label: 'Order details', text: 'Could you share your order number so I can look it up?' },
+  { label: 'Delivery details', text: 'Could you share your delivery area so I can check the available options?' },
+  { label: 'Return help', text: 'Could you share your order number and tell me what you’d like to return?' }
+];
+
+function avatarLetter(name?: string | null) {
+  return Array.from(name?.trim() ?? '')[0]?.toLocaleUpperCase() ?? '?';
+}
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 const attachmentMimes: Record<string, string> = {
@@ -129,6 +138,13 @@ function Inbox() {
   const canReply = Boolean(selected && user && replyWindowOpen && !selected.resolvedAt &&
     (user.admin || selected.assignedToId === user.id));
   const unreadChats = chats?.filter(chat => !chat.resolvedAt && (chat.unreadCount ?? 0) > 0).length ?? 0;
+  const openChats = chats?.filter(chat => !chat.resolvedAt) ?? [];
+  const filterCounts: Partial<Record<InboxFilter, number>> = {
+    Mine: openChats.filter(chat => chat.assignedToId === user?.id).length,
+    Unassigned: openChats.filter(chat => !chat.assignedToId).length,
+    All: openChats.length,
+    Unread: unreadChats
+  };
   const filtered = displayedChats?.filter(chat => {
     if (!`${chat.contactName ?? ''} ${chat.contact} ${chat.body}`.toLowerCase().includes(search.trim().toLowerCase())) return false;
     if (showAllAssigned) return Boolean(chat.assignedToId);
@@ -277,11 +293,17 @@ function Inbox() {
 
   return <div className={contact ? 'inbox has-contact' : 'inbox'}>
     <aside className="conversation-list">
-      <header><div className="inbox-title"><h1>Inbox</h1>{chats && <span aria-label={chats.length + ' conversations'}>{chats.length}</span>}</div>
-        <input type="search" aria-label="Search conversations" placeholder="Search by name, number or message" value={search} onChange={event => setSearch(event.target.value)} />
-        <div className="inbox-filters" role="group" aria-label="Conversation filter">
-          {inboxFilters.filter(name => name !== 'All Assigned' || user?.admin).map(name => <button key={name} type="button" aria-pressed={filter === name} onClick={() => setFilter(name)}>
-            {name}{name === 'Unread' && unreadChats > 0 && ` ${unreadChats}`}
+      <header>
+        <div className="inbox-title"><span className="nav-mark mark-inbox" aria-hidden="true" /><h1>Conversations</h1></div>
+        <div className="inbox-filters inbox-filters--primary" role="group" aria-label="Main conversation filters">
+          {inboxFilters.slice(0, 3).map(name => <button key={name} type="button" aria-pressed={filter === name} onClick={() => setFilter(name)}>
+            {name}{chats && ` (${filterCounts[name]})`}
+          </button>)}
+        </div>
+        <input type="search" aria-label="Search conversations" placeholder="Search by name, phone or message…" value={search} onChange={event => setSearch(event.target.value)} />
+        <div className="inbox-filters inbox-filters--secondary" role="group" aria-label="More conversation filters">
+          {inboxFilters.slice(3).filter(name => name !== 'All Assigned' || user?.admin).map(name => <button key={name} type="button" aria-pressed={filter === name} onClick={() => setFilter(name)}>
+            {name}{name === 'Unread' && unreadChats > 0 && ` (${unreadChats})`}
           </button>)}
         </div>
       </header>
@@ -290,7 +312,7 @@ function Inbox() {
         const unread = count > 0;
         return <li key={chat.contact}>
         <Link href={'/inbox?contact=' + encodeURIComponent(chat.contact)} scroll={false} aria-current={contact === chat.contact ? 'true' : undefined} className={unread ? 'unread' : undefined}>
-          <span className="avatar" aria-hidden="true">{initials(chat.contactName || chat.contact).slice(0, 2)}</span>
+          <span className="avatar contact-avatar" aria-hidden="true">{avatarLetter(chat.contactName || chat.contact)}</span>
           <span className="conversation-preview"><span className="conversation-summary"><span className="conversation-name">{chat.contactName || chat.contact}{unread && <span className="sr-only">, unread</span>}</span>
             <time dateTime={chat.createdAt}>{activityLabel(chat.createdAt)}</time></span>
             <span className="conversation-summary"><small>{chat.body}</small>
@@ -310,8 +332,10 @@ function Inbox() {
     {contact ? <section className="chat" aria-label="Conversation">
       <header>
         <Link className="back-link" href="/inbox">Back to inbox</Link>
-        <span className="avatar chat-avatar" aria-hidden="true">{initials(selected?.contactName || contact)}</span>
-        <div><h2>{selected?.contactName || contact}</h2>{selected?.contactName && <small>{contact}</small>}</div>
+        <div className="chat-identity">
+          <span className="avatar contact-avatar" aria-hidden="true">{avatarLetter(selected?.contactName || contact)}</span>
+          <div><h2>{selected?.contactName || contact}</h2>{selected?.contactName && <small>{contact}</small>}</div>
+        </div>
         <button type="button" className="secondary chat-search-toggle" aria-expanded={searchOpen}
           onClick={() => setChatSearch(searchOpen ? undefined : { contact, value: '' })}>
           {searchOpen ? 'Close search' : 'Search chat'}
@@ -359,6 +383,24 @@ function Inbox() {
         })}
       </div>
       <form className="composer" onSubmit={send}>
+        <div className="composer-heading">
+          <span className="composer-mode"><span className="nav-mark mark-inbox" aria-hidden="true" />Reply</span>
+          <select aria-label="Quick replies" value="" disabled={!canReply || sending || recording || Boolean(picked)}
+            onChange={event => {
+              if (!event.target.value) return;
+              const text = reply ? reply + '\n' + event.target.value : event.target.value;
+              if (text.length > 4096) {
+                setSendError({ contact, message: 'This quick reply would exceed 4,096 characters.' });
+                return;
+              }
+              setSendError({ contact, message: '' });
+              setDraft({ contact, text });
+              replyInput.current?.focus();
+            }}>
+            <option value="">Quick Replies</option>
+            {quickReplies.map(item => <option key={item.label} value={item.text}>{item.label}</option>)}
+          </select>
+        </div>
         {quoted && <div className="composer-quote">
           <QuotePreview message={quoted} contactName={selected?.contactName} />
           <button type="button" className="secondary" disabled={sending} onClick={() => chooseQuote()}>Remove quote</button>
@@ -368,7 +410,7 @@ function Inbox() {
             <div><strong>{picked.recorded ? 'Voice recording' : picked.file.name}</strong><small>{(picked.file.size / 1_000_000).toFixed(2)} MB</small></div>
             <button type="button" className="secondary" disabled={sending} onClick={() => setAttachment(undefined)}>Remove</button>
             <AttachmentPreview key={picked.id} file={picked.file} />
-          </div> : <label><span className="sr-only">Reply</span><textarea ref={replyInput} placeholder="Write a reply…" rows={1} value={reply} maxLength={4096} disabled={!canReply || sending || recording} onChange={event => setDraft({ contact, text: event.target.value })} /></label>}
+          </div> : <label><span className="sr-only">Reply</span><textarea ref={replyInput} placeholder={selected?.contactName ? `Type a message to ${selected.contactName}…` : 'Write a reply…'} rows={2} value={reply} maxLength={4096} disabled={!canReply || sending || recording} onChange={event => setDraft({ contact, text: event.target.value })} /></label>}
           {!picked && <div className="composer-tools"><label className="attachment-picker">
             <input className="sr-only" type="file" disabled={!canReply || sending || recording}
               accept={Object.keys(attachmentMimes).map(ext => '.' + ext).join(',')} onChange={event => {
