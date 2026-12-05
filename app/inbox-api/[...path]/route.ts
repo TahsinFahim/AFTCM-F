@@ -6,6 +6,7 @@ const methods: Record<string, readonly string[]> = {
   logout: ['POST'],
   me: ['GET'],
   team: ['GET', 'POST'],
+  reports: ['GET'],
   chats: ['GET']
 };
 
