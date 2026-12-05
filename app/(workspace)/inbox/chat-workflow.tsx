@@ -61,8 +61,10 @@ export default function ChatWorkflowControls({ chat, user, disabled, showAssigne
         }}>
         {assigning ? 'Close assignment' : showAssignee && chat.assignedToName ? chat.assignedToName : chat.assignedToId ? 'Reassign' : 'Assign'}
       </button></div>}
+      {!user.admin && !chat.resolvedAt && !chat.assignedToId && <div className="workflow-field">
+        <span>Assign to</span>{actionButton('claim', 'Assign to me')}
+      </div>}
       <div className="workflow-field"><span>Status</span><span className={chat.resolvedAt ? 'status' : 'status active'}>{chat.resolvedAt ? 'Resolved' : 'Open'}</span></div>
-      {!chat.resolvedAt && !chat.assignedToId && actionButton('claim', 'Assign to me')}
       {!chat.resolvedAt && canManage && actionButton('resolve', 'Resolve')}
       {chat.resolvedAt && (canManage || !chat.assignedToId) && actionButton('reopen', 'Reopen')}
     </div>

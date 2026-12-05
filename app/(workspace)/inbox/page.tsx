@@ -161,6 +161,7 @@ function Inbox() {
   const picked = attachment?.contact === contact ? attachment : undefined;
   const quoted = quote?.contact === contact ? quote.message : undefined;
   const searchOpen = chatSearch?.contact === contact;
+  const [copyStatus, setCopyStatus] = useState<{ contact: string; message: string }>();
   const term = searchOpen ? chatSearch.value.trim() : '';
   const result = searchResult?.contact === contact && searchResult.term === term ? searchResult : undefined;
   const visibleMessages = selected ? (term ? result?.messages ?? [] : messages) : [];
@@ -307,7 +308,7 @@ function Inbox() {
 
   return <div className={contact ? 'inbox has-contact' : 'inbox'}>
     <aside className="conversation-list">
-      <header>
+      <header className="chat-header">
         <div className="inbox-title"><span className="nav-mark mark-inbox" aria-hidden="true" /><h1>Conversations</h1></div>
         <div className="inbox-filters inbox-filters--primary" role="group" aria-label="Main conversation filters">
           {inboxFilters.slice(0, 3).map(name => <button key={name} type="button" aria-pressed={filter === name} onClick={() => setFilter(name)}>
@@ -348,12 +349,43 @@ function Inbox() {
         <Link className="back-link" href="/inbox">Back to inbox</Link>
         <div className="chat-identity">
           <span className="avatar contact-avatar" aria-hidden="true">{avatarLetter(selected?.contactName || contact)}</span>
-          <div><h2>{selected?.contactName || contact}</h2>{selected?.contactName && <small>{contact}</small>}</div>
+          <div className="chat-contact">
+            <h2>{selected?.contactName || contact}</h2>
+            <div className="chat-phone">
+              {selected?.contactName && <small>{/^\d+$/.test(contact) ? '+' + contact : contact}</small>}
+              <button type="button" className="chat-copy" aria-label="Copy contact number" title="Copy contact number"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(/^\d+$/.test(contact) ? '+' + contact : contact);
+                    setCopyStatus({ contact, message: 'Copied' });
+                  } catch {
+                    setCopyStatus({ contact, message: 'Copy failed' });
+                  }
+                }}><span aria-hidden="true" /></button>
+              <small role="status">{copyStatus?.contact === contact ? copyStatus.message : ''}</small>
+            </div>
+          </div>
         </div>
-        <button type="button" className="secondary chat-search-toggle" aria-expanded={searchOpen}
-          onClick={() => setChatSearch(searchOpen ? undefined : { contact, value: '' })}>
-          {searchOpen ? 'Close search' : 'Search chat'}
-        </button>
+        <details key={contact} className="chat-more" onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+        }} onKeyDown={event => {
+          if (event.key === 'Escape') {
+            event.currentTarget.open = false;
+            event.currentTarget.querySelector('summary')?.focus();
+          }
+        }}>
+          <summary aria-label="More conversation actions" title="More conversation actions">⋮</summary>
+          <div className="chat-more-actions">
+            <button type="button" aria-expanded={searchOpen} onClick={event => {
+              const menu = event.currentTarget.closest('details');
+              if (menu) {
+                menu.open = false;
+                if (searchOpen) menu.querySelector('summary')?.focus();
+              }
+              setChatSearch(searchOpen ? undefined : { contact, value: '' });
+            }}>{searchOpen ? 'Close search' : 'Search chat'}</button>
+          </div>
+        </details>
         {searchOpen && <input className="chat-search-input" type="search" aria-label="Search messages in this chat"
           autoFocus maxLength={100} placeholder="Search messages or filenames"
           value={chatSearch.value} onChange={event => setChatSearch({ contact, value: event.target.value })} />}

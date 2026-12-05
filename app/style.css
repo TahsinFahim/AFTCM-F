@@ -92,7 +92,18 @@ small, .muted { color: var(--muted); }
 .chat-identity { display: flex; align-items: center; gap: .65rem; min-width: 0; }
 .chat-identity h2 { font-size: 1.15rem; }
 .chat-identity small { font-size: .82rem; }
-.chat-search-toggle { order: 1; padding: .45rem .6rem; font-size: .8rem; }
+.chat-contact { min-width: 0; }
+.chat-contact h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-phone { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
+.chat-phone small { color: #26354a; font-weight: 600; }
+.chat-copy, .chat-more summary { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; padding: 0; background: transparent; color: #172133; cursor: pointer; }
+.chat-copy span { position: relative; width: .55rem; height: .69rem; border: 1.4px solid; border-radius: .12rem; }
+.chat-copy span::after { position: absolute; content: ""; inset: -.24rem -.26rem .12rem .12rem; border: 1.4px solid; border-left: 0; border-bottom: 0; border-radius: .12rem; }
+.chat-more { position: relative; order: 1; }
+.chat-more summary { list-style: none; font-weight: 700; font-size: 1.35rem; }
+.chat-more summary::-webkit-details-marker { display: none; }
+.chat-more-actions { position: absolute; top: calc(100% + .4rem); right: 0; z-index: 3; padding: .25rem; border: 1px solid #d6dde6; border-radius: .5rem; background: white; box-shadow: 0 5px 16px #17213326; }
+.chat-more-actions button { background: white; color: #172133; padding: .4rem .65rem; font-size: .82rem; }
 .chat-search-input { order: 2; grid-column: 1 / -1; min-width: 0; }
 .workflow-controls { display: grid; gap: .45rem; min-width: 0; }
 .workflow-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
@@ -211,7 +222,10 @@ tr:last-child td { border-bottom: 0; }
 .inbox .contact-avatar { width: 3.55rem; height: 3.55rem; font-size: 1.32rem; }
 .inbox-filters--primary button[aria-pressed="true"] { color: #008435; border-color: currentColor; }
 .inbox-filters--secondary button[aria-pressed="true"] { background: #008435; border-color: #008435; color: white; }
-.chat header { min-height: 5.15rem; grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto; }
+.chat header { min-height: 4.65rem; padding: .5rem .75rem; grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto; }
+.chat-identity .contact-avatar { width: 3.15rem; height: 3.15rem; }
+.workflow-actions { gap: .65rem; align-items: end; }
+.workflow-assign { max-width: 10.5rem; overflow: hidden; }
 .workflow-field { display: grid; gap: .2rem; min-width: 0; font-size: .78rem; font-weight: 650; }
 .workflow-field :is(.status, .workflow-assign) { display: inline-flex; align-items: center; gap: .45rem; padding: .45rem .65rem; border: 1px solid #d6dde6; border-radius: .45rem; background: white; color: #151e30; }
 .workflow-field .status.active::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%; background: #008435; }
