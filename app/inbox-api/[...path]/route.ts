@@ -15,7 +15,8 @@ async function proxy(request: Request, context: RouteContext<'/inbox-api/[...pat
   const [resource, id, action] = path;
   const validId = id && id !== '.' && id !== '..' && !/[\\/%]/.test(id);
   const isAudio = path.length === 3 && resource === 'messages' && validId && action === 'audio';
-  const allowedMethods = isAudio ? ['GET'] : path.length === 1 && Object.hasOwn(methods, resource)
+  const isAttachment = path.length === 3 && resource === 'chats' && validId && action === 'attachment';
+  const allowedMethods = isAudio ? ['GET'] : isAttachment ? ['POST'] : path.length === 1 && Object.hasOwn(methods, resource)
     ? methods[resource]
     : path.length === 2 && validId
       ? resource === 'chats' ? ['GET', 'POST'] : resource === 'team' ? ['PATCH'] : undefined
@@ -23,6 +24,9 @@ async function proxy(request: Request, context: RouteContext<'/inbox-api/[...pat
   if (!allowedMethods) return Response.json({ message: 'Not found' }, { status: 404, headers: responseHeaders });
   if (!allowedMethods.includes(request.method)) {
     return new Response(null, { status: 405, headers: { ...responseHeaders, Allow: allowedMethods.join(', ') } });
+  }
+  if (isAttachment && request.headers.get('x-inbox-upload') !== '1') {
+    return Response.json({ message: 'Invalid upload request.' }, { status: 403, headers: responseHeaders });
   }
 
   const base = process.env.BACKEND_SERVICE_URL || process.env.INBOX_API_URL ||
@@ -32,7 +36,7 @@ async function proxy(request: Request, context: RouteContext<'/inbox-api/[...pat
   }
 
   const headers = new Headers();
-  for (const name of isAudio ? ['cookie', 'range'] : ['content-type', 'cookie']) {
+  for (const name of isAudio ? ['cookie', 'range'] : ['content-type', 'cookie', 'x-inbox-upload']) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }
@@ -46,7 +50,7 @@ async function proxy(request: Request, context: RouteContext<'/inbox-api/[...pat
       body: request.method === 'GET' ? undefined : await request.arrayBuffer(),
       cache: 'no-store',
       redirect: 'manual',
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(25_000)])
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(isAttachment ? 35_000 : 25_000)])
     });
 
     const outgoing = new Headers(responseHeaders);

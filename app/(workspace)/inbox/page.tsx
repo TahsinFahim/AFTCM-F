@@ -9,6 +9,10 @@ import Loader from '../../loader';
 type Message = { id: string; incoming: boolean; body: string; status: string; createdAt: string; audioAvailable?: boolean; sender?: { name: string } };
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+const attachmentMimes: Record<string, string> = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', pdf: 'application/pdf',
+  mp3: 'audio/mpeg', ogg: 'audio/ogg', opus: 'audio/ogg', m4a: 'audio/mp4', mp4: 'video/mp4'
+};
 
 function activityLabel(value: string) {
   const date = new Date(value);
@@ -37,6 +41,20 @@ function VoiceMessage({ id, available }: { id: string; available?: boolean }) {
   </div>;
 }
 
+function AttachmentPreview({ file }: { file: File }) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    const objectUrl = URL.createObjectURL(file);
+    setUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [file]);
+  if (!url) return null;
+  if (file.type.startsWith('image/')) return <img src={url} alt="Selected attachment preview" />;
+  if (file.type.startsWith('audio/')) return <audio src={url} aria-label="Selected audio preview" controls />;
+  if (file.type.startsWith('video/')) return <video src={url} aria-label="Selected video preview" controls preload="metadata" />;
+  return null;
+}
+
 function Inbox() {
   const user = useContext(WorkspaceUser);
   const seenKey = 'onehaatbd:seen:' + user?.id;
@@ -46,6 +64,7 @@ function Inbox() {
   const [thread, setThread] = useState<{ contact: string; messages: Message[] }>();
   const [search, setSearch] = useState('');
   const [draft, setDraft] = useState({ contact: '', text: '' });
+  const [attachment, setAttachment] = useState<{ contact: string; file: File; id: string }>();
   const [sending, setSending] = useState(false);
   const [refreshError, setRefreshError] = useState('');
   const [sendError, setSendError] = useState({ contact: '', message: '' });
@@ -60,6 +79,7 @@ function Inbox() {
   const lastMessageId = messages.at(-1)?.id;
   const incomingId = latestIncoming?.id;
   const reply = draft.contact === contact ? draft.text : '';
+  const picked = attachment?.contact === contact ? attachment : undefined;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -114,9 +134,27 @@ function Inbox() {
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (sending || !canReply || !reply.trim()) return;
+    if (sending || !canReply || (!picked && !reply.trim())) return;
     setSending(true);
     setSendError({ contact, message: '' });
+    if (picked) {
+      try {
+        const payload = new FormData();
+        payload.set('id', picked.id);
+        payload.set('file', picked.file);
+        const result = await api<{ status: string }>('chats/' + encodeURIComponent(contact) + '/attachment', 'POST', payload);
+        if (result.status === 'failed') {
+          const id = crypto.randomUUID();
+          setAttachment(current => current?.id === picked.id ? { ...current, id } : current);
+          setSendError({ contact, message: 'WhatsApp could not send this file. You can try again.' });
+          return;
+        }
+        setAttachment(current => current?.id === picked.id ? undefined : current);
+      } catch (failure) {
+        setSendError({ contact, message: errorMessage(failure) });
+      } finally { setSending(false); }
+      return;
+    }
     const previous = pendingReply.current;
     const id = previous?.contact === contact && previous.text === reply ? previous.id : crypto.randomUUID();
     pendingReply.current = { contact, text: reply, id };
@@ -171,9 +209,32 @@ function Inbox() {
         })}
       </div>
       <form className="composer" onSubmit={send}>
-        <label><span className="sr-only">Reply</span><textarea placeholder="Write a reply…" rows={1} value={reply} maxLength={4096} disabled={!canReply || sending} onChange={event => setDraft({ contact, text: event.target.value })} /></label>
-        <button disabled={!canReply || sending || !reply.trim()}>{sending ? <Loader label="Sending…" variant="inline" /> : 'Send reply'}</button>
-        {threadLoaded && !canReply && <small>A new customer message opens the 24-hour text reply window.</small>}
+        <div className="composer-fields">
+          {picked ? <div className="attachment-preview">
+            <div><strong>{picked.file.name}</strong><small>{(picked.file.size / 1_000_000).toFixed(2)} MB</small></div>
+            <button type="button" className="secondary" disabled={sending} onClick={() => setAttachment(undefined)}>Remove</button>
+            <AttachmentPreview key={picked.id} file={picked.file} />
+          </div> : <label><span className="sr-only">Reply</span><textarea placeholder="Write a reply…" rows={1} value={reply} maxLength={4096} disabled={!canReply || sending} onChange={event => setDraft({ contact, text: event.target.value })} /></label>}
+          {!picked && <label className="attachment-picker">
+            <input className="sr-only" type="file" disabled={!canReply || sending}
+              accept={Object.keys(attachmentMimes).map(ext => '.' + ext).join(',')} onChange={event => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                if (!file) return;
+                const extension = file.name.split('.').at(-1)?.toLowerCase() ?? '';
+                const type = attachmentMimes[extension];
+                if (!type || !file.size || file.size > 4_000_000) {
+                  setSendError({ contact, message: 'Choose a JPG, PNG, PDF, MP3, OGG, M4A or MP4 file up to 4 MB.' });
+                  return;
+                }
+                setSendError({ contact, message: '' });
+                setAttachment({ contact, id: crypto.randomUUID(), file: new File([file], file.name, { type }) });
+              }} />
+            <span>Attach file</span>
+          </label>}
+        </div>
+        <button disabled={!canReply || sending || (!picked && !reply.trim())}>{sending ? <Loader label="Sending…" variant="inline" /> : picked ? 'Send file' : 'Send reply'}</button>
+        {threadLoaded && !canReply && <small>A new customer message opens the 24-hour reply window.</small>}
         {sendError.contact === contact && sendError.message && <small className="error" role="alert">{sendError.message}</small>}
       </form>
     </section> : <section className="empty"><div><h2>No conversation selected</h2><p>Select a conversation to read messages and reply.</p></div></section>}

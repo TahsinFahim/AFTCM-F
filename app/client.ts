@@ -11,9 +11,11 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(path: string, method = 'GET', body?: object, signal?: AbortSignal): Promise<T> {
+  const form = body instanceof FormData ? body : undefined;
   const response = await fetch('/inbox-api/' + path, {
     method, signal, cache: 'no-store',
-    ...(method === 'GET' ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) })
+    ...(method === 'GET' ? {} : form ? { headers: { 'X-Inbox-Upload': '1' }, body: form } :
+      { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) })
   });
   const data = await response.json().catch(() => null);
   if (!response.ok) {
