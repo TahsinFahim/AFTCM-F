@@ -46,26 +46,25 @@ export default function ChatWorkflowControls({ chat, user, disabled, showAssigne
   }
 
   function actionButton(action: Action, label: string) {
-    return <button type="button" className="secondary" disabled={disabled || Boolean(pending)} onClick={() => void change(action)}>
+    return <button type="button" className={action === 'resolve' ? 'workflow-resolve' : 'secondary'} disabled={disabled || Boolean(pending)} onClick={() => void change(action)}>
       {pending === action ? <Loader label="Updating…" variant="inline" /> : label}
     </button>;
   }
 
   return <div className="workflow-controls">
     <div className="workflow-actions" aria-label="Conversation ownership">
-      <span className={chat.resolvedAt ? 'status' : 'status active'}>{chat.resolvedAt ? 'Resolved' : 'Open'}</span>
-      {showAssignee && chat.assignedToName && <span className="workflow-owner">Assigned to {chat.assignedToName}</span>}
-      {!chat.resolvedAt && !chat.assignedToId && actionButton('claim', 'Assign to me')}
-      {!chat.resolvedAt && canManage && actionButton('resolve', 'Resolve')}
-      {chat.resolvedAt && (canManage || !chat.assignedToId) && actionButton('reopen', 'Reopen')}
-      {user.admin && <button type="button" className="secondary" aria-expanded={assigning}
+      {user.admin && <div className="workflow-field"><span>Assign to</span><button type="button" className="secondary workflow-assign" aria-expanded={assigning}
         disabled={disabled || Boolean(pending)} onClick={() => {
           setError('');
           setMembers(undefined);
           setAssigning(value => !value);
         }}>
-        {assigning ? 'Close assignment' : chat.assignedToId ? 'Reassign' : 'Assign'}
-      </button>}
+        {assigning ? 'Close assignment' : showAssignee && chat.assignedToName ? chat.assignedToName : chat.assignedToId ? 'Reassign' : 'Assign'}
+      </button></div>}
+      <div className="workflow-field"><span>Status</span><span className={chat.resolvedAt ? 'status' : 'status active'}>{chat.resolvedAt ? 'Resolved' : 'Open'}</span></div>
+      {!chat.resolvedAt && !chat.assignedToId && actionButton('claim', 'Assign to me')}
+      {!chat.resolvedAt && canManage && actionButton('resolve', 'Resolve')}
+      {chat.resolvedAt && (canManage || !chat.assignedToId) && actionButton('reopen', 'Reopen')}
     </div>
     {assigning && (members ? <form className="workflow-actions" key={chat.assignedToId ?? ''} onSubmit={event => {
       event.preventDefault();

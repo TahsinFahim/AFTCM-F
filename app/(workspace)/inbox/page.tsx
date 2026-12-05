@@ -19,9 +19,9 @@ const deliveryLabels: Record<string, string> = {
 const inboxFilters = ['Mine', 'Unassigned', 'All', 'Unread', 'Resolved', 'All Assigned'] as const;
 type InboxFilter = typeof inboxFilters[number];
 const quickReplies = [
-  { label: 'Order details', text: 'Could you share your order number so I can look it up?' },
-  { label: 'Delivery details', text: 'Could you share your delivery area so I can check the available options?' },
-  { label: 'Return help', text: 'Could you share your order number and tell me what you’d like to return?' }
+  { shortcut: '/order', label: 'Order details', text: 'Could you share your order number so I can look it up?' },
+  { shortcut: '/delivery', label: 'Delivery info', text: 'Could you share your delivery area so I can check the available options?' },
+  { shortcut: '/return', label: 'Return help', text: 'Could you share your order number and tell me what you’d like to return?' }
 ];
 
 function avatarLetter(name?: string | null) {
@@ -251,6 +251,20 @@ function Inbox() {
     replyInput.current?.focus();
   }
 
+  const quickRepliesDisabled = !canReply || sending || recording || Boolean(picked);
+
+  function insertQuickReply(value: string) {
+    if (!value || quickRepliesDisabled) return;
+    const text = reply ? reply + '\n' + value : value;
+    if (text.length > 4096) {
+      setSendError({ contact, message: 'This quick reply would exceed 4,096 characters.' });
+      return;
+    }
+    setSendError({ contact, message: '' });
+    setDraft({ contact, text });
+    replyInput.current?.focus();
+  }
+
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (sending || recording || !canReply || (!picked && !reply.trim())) return;
@@ -300,7 +314,7 @@ function Inbox() {
             {name}{chats && ` (${filterCounts[name]})`}
           </button>)}
         </div>
-        <input type="search" aria-label="Search conversations" placeholder="Search by name, phone or message…" value={search} onChange={event => setSearch(event.target.value)} />
+        <div className="conversation-search"><input type="search" aria-label="Search conversations" placeholder="Search by name, phone or message…" value={search} onChange={event => setSearch(event.target.value)} /></div>
         <div className="inbox-filters inbox-filters--secondary" role="group" aria-label="More conversation filters">
           {inboxFilters.slice(3).filter(name => name !== 'All Assigned' || user?.admin).map(name => <button key={name} type="button" aria-pressed={filter === name} onClick={() => setFilter(name)}>
             {name}{name === 'Unread' && unreadChats > 0 && ` (${unreadChats})`}
@@ -385,18 +399,7 @@ function Inbox() {
       <form className="composer" onSubmit={send}>
         <div className="composer-heading">
           <span className="composer-mode"><span className="nav-mark mark-inbox" aria-hidden="true" />Reply</span>
-          <select aria-label="Quick replies" value="" disabled={!canReply || sending || recording || Boolean(picked)}
-            onChange={event => {
-              if (!event.target.value) return;
-              const text = reply ? reply + '\n' + event.target.value : event.target.value;
-              if (text.length > 4096) {
-                setSendError({ contact, message: 'This quick reply would exceed 4,096 characters.' });
-                return;
-              }
-              setSendError({ contact, message: '' });
-              setDraft({ contact, text });
-              replyInput.current?.focus();
-            }}>
+          <select aria-label="Quick replies" value="" disabled={quickRepliesDisabled} onChange={event => insertQuickReply(event.target.value)}>
             <option value="">Quick Replies</option>
             {quickReplies.map(item => <option key={item.label} value={item.text}>{item.label}</option>)}
           </select>
@@ -431,10 +434,15 @@ function Inbox() {
             <VoiceRecorder key={contact} disabled={!canReply || sending} onBusy={setRecording}
               onError={message => setSendError({ contact, message })}
               onFile={(file, voice) => setAttachment({ contact, file, id: crypto.randomUUID(), recorded: true, voice })} />
+            <div className="quick-reply-shortcuts" aria-label="Quick reply shortcuts">
+              {quickReplies.map(item => <button key={item.shortcut} type="button" disabled={quickRepliesDisabled} onClick={() => insertQuickReply(item.text)}>
+                <span>{item.shortcut}</span>{item.label}
+              </button>)}
+            </div>
           </div>}
         </div>
-        <button disabled={!canReply || sending || recording || (!picked && !reply.trim())}>
-          {sending ? <Loader label="Sending…" variant="inline" /> : picked?.recorded ? 'Send voice' : picked ? 'Send file' : 'Send reply'}
+        <button className="composer-send" aria-label={picked?.recorded ? 'Send voice' : picked ? 'Send file' : 'Send reply'} disabled={!canReply || sending || recording || (!picked && !reply.trim())}>
+          {sending ? <Loader label="Sending…" variant="inline" /> : <span aria-hidden="true">➤</span>}
         </button>
         {threadLoaded && selected && !canReply && <small>{selected.resolvedAt ? 'Reopen this conversation to reply.' :
           !replyWindowOpen ? 'A new customer message opens the 24-hour reply window.' :
