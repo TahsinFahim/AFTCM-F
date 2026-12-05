@@ -11,6 +11,7 @@ const pages = [
   { href: '/users', label: 'Users', mark: 'users', admin: false },
   { href: '/team', label: 'Team', mark: 'team', admin: true },
   { href: '/reports', label: 'Reports', mark: 'reports', admin: true },
+  { href: '/billing-usage', label: 'Billing & Usage', mark: 'billing', admin: true },
   { href: '/quick-replies', label: 'Quick Replies', mark: 'inbox', admin: true }
 ];
 
