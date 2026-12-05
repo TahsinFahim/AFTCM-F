@@ -3,6 +3,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { api, errorMessage } from '../../client';
 import Loader from '../../../components/loader';
+import { ChannelSelect } from '../../../components/channel-select';
 
 type Report = {
   summary: { incoming: number; outgoing: number; delivered: number; failed: number };
@@ -15,7 +16,7 @@ const metrics = [
 const dateField = (offset = 0) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 
 export default function ReportsPage() {
-  const [range, setRange] = useState(() => ({ from: dateField(-6), to: dateField() }));
+  const [range, setRange] = useState(() => ({ from: dateField(-6), to: dateField(), channel: 'all' }));
   const [report, setReport] = useState<Report>();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -35,7 +36,7 @@ export default function ReportsPage() {
     setLoading(true);
     setError('');
     setReport(undefined);
-    setRange({ from: String(data.get('from')), to: String(data.get('to')) });
+    setRange({ from: String(data.get('from')), to: String(data.get('to')), channel: String(data.get('channel')) });
   }
 
   return <section className="page">
@@ -43,7 +44,8 @@ export default function ReportsPage() {
     <form className="panel panel-body report-filter" onSubmit={apply}>
       <label>From<input name="from" type="date" defaultValue={range.from} min={dateField(-20)} max={dateField()} required /></label>
       <label>To<input name="to" type="date" defaultValue={range.to} min={dateField(-20)} max={dateField()} required /></label>
-      <button disabled={loading}>Apply dates</button>
+      <label>Channel<ChannelSelect /></label>
+      <button disabled={loading}>Apply filters</button>
     </form>
     {loading && <Loader label="Loading report…" />}
     {error && <p className="error" role="alert">{error}</p>}

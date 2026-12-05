@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { type FormEvent, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, errorMessage, WorkspaceUser, type Chat, type QuickReply } from '../../client';
 import Loader from '../../../components/loader';
+import { ChannelSelect, contactLabel, isMessengerContact } from '../../../components/channel-select';
 import VoiceRecorder, { maxAttachmentBytes } from './_components/voice-recorder';
 import ChatWorkflowControls from './_components/chat-workflow';
 import ImageGallery from './_components/image-gallery';
@@ -157,6 +158,7 @@ function Inbox() {
   const [search, setSearch] = useState('');
   const [listSearch, setListSearch] = useState('');
   const [filter, setFilter] = useState<InboxFilter>('All');
+  const [channel, setChannel] = useState('all');
   const [workflowRefresh, setWorkflowRefresh] = useState(0);
   const [chatSearch, setChatSearch] = useState<{ contact: string; value: string }>();
   const [searchResult, setSearchResult] = useState<{ contact: string; term: string; page?: Page<Message>; error?: string }>();
@@ -185,7 +187,7 @@ function Inbox() {
   const isAdmin = Boolean(user?.admin);
   const showAllAssigned = isAdmin && filter === 'All Assigned';
   const conversationKey = new URLSearchParams({
-    paged: '1', filter, search: listSearch,
+    paged: '1', filter, search: listSearch, channel,
     ...(showAllAssigned ? { scope: 'assigned' } : {})
   }).toString();
   const conversationPage = conversations?.key === conversationKey ? conversations.page : undefined;
@@ -193,12 +195,15 @@ function Inbox() {
   const filtered = conversationPage ? mergePages(moreChats?.items ?? [], conversationPage.items, chat => chat.contact)
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.contact.localeCompare(a.contact)) : undefined;
   const selected = activeThread?.chat;
+  const messenger = isMessengerContact(contact);
+  const replyLimit = messenger ? 2000 : 4096;
+  const selectedLabel = contactLabel(contact, selected?.contactName);
   const lastIncomingAt = selected?.latestIncomingAt ?? latestIncoming?.createdAt;
   const replyWindowOpen = Boolean(lastIncomingAt && Date.now() - Date.parse(lastIncomingAt) < 86_400_000);
   const replyAllowed = Boolean(selected && user && replyWindowOpen && !selected.resolvedAt &&
     (user.admin || selected.assignedToId === user.id));
   const canReply = verified && replyAllowed;
-  const counts = conversations?.page.counts;
+  const counts = conversationPage?.counts;
   const unreadChats = counts?.unread ?? 0;
   const assignedUnreadChats = counts?.assignedUnread ?? 0;
   const filterCounts: Partial<Record<InboxFilter, number>> = {
@@ -418,8 +423,8 @@ function Inbox() {
   function insertQuickReply(value: string) {
     if (!value || quickRepliesDisabled) return;
     const text = reply ? reply + '\n' + value : value;
-    if (text.length > 4096) {
-      setSendError({ contact, message: 'This quick reply would exceed 4,096 characters.' });
+    if (text.length > replyLimit) {
+      setSendError({ contact, message: `This quick reply would exceed ${replyLimit.toLocaleString()} characters.` });
       return;
     }
     setSendError({ contact, message: '' });
@@ -466,7 +471,13 @@ function Inbox() {
     const id = previous?.contact === contact && previous.text === reply && previous.replyToId === replyToId ? previous.id : crypto.randomUUID();
     pendingReply.current = { contact, text: reply, id, replyToId };
     try {
-      await api('chats/' + encodeURIComponent(contact), 'POST', { id, text: reply, replyToId });
+      const result = await api<{ status?: string }>('chats/' + encodeURIComponent(contact), 'POST', { id, text: reply, replyToId });
+      if (result.status === 'failed') {
+        pendingReply.current = null;
+        setWorkflowRefresh(value => value + 1);
+        setSendError({ contact, message: 'Messenger rejected this reply. Check the Page connection and try again.' });
+        return;
+      }
       pendingReply.current = null;
       setDraft(current => current.contact === contact ? { contact, text: '' } : current);
       setQuote(current => current?.contact === contact ? undefined : current);
@@ -486,6 +497,7 @@ function Inbox() {
         </div>
         <div className="conversation-search"><input type="search" aria-label="Search conversations" placeholder="Search by name, phone or message…" value={search} onChange={event => setSearch(event.target.value)} /></div>
         <div className="inbox-filters inbox-filters--secondary" role="group" aria-label="More conversation filters">
+          <ChannelSelect value={channel} onChange={setChannel} />
           {inboxFilters.slice(3).filter(name => name !== 'All Assigned' || user?.admin).map(name => <button key={name} type="button" aria-pressed={filter === name} onClick={() => setFilter(name)}>
             {name}{name === 'Unread' && unreadChats > 0 && ` (${unreadChats})`}
             {name === 'All Assigned' && assignedUnreadChats > 0 && ` (${assignedUnreadChats})`}
@@ -495,15 +507,17 @@ function Inbox() {
       <ul>{filtered?.map(chat => {
         const count = chat.unreadCount ?? 0;
         const unread = count > 0;
+        const chatLabel = contactLabel(chat.contact, chat.contactName);
+        const channelName = isMessengerContact(chat.contact) ? 'Messenger' : 'WhatsApp';
         return <li key={chat.contact}>
           <Link href={'/inbox?contact=' + encodeURIComponent(chat.contact)} scroll={false} aria-current={contact === chat.contact ? 'true' : undefined} className={unread ? 'unread' : undefined}
             onNavigate={() => {
               if (contact !== chat.contact) openTiming.current = { contact: chat.contact, started: performance.now() };
             }}>
-            <span className="avatar contact-avatar" aria-hidden="true">{avatarLetter(chat.contactName || chat.contact)}</span>
-            <span className="conversation-preview"><span className="conversation-summary"><span className="conversation-name">{chat.contactName || chat.contact}{unread && <span className="sr-only">, unread</span>}</span>
+            <span className="avatar contact-avatar" aria-hidden="true">{avatarLetter(chatLabel)}</span>
+            <span className="conversation-preview"><span className="conversation-summary"><span className="conversation-name">{chatLabel}{unread && <span className="sr-only">, unread</span>}</span>
               <time dateTime={chat.createdAt}>{activityLabel(chat.createdAt)}</time></span>
-              <span className="conversation-summary"><small>{chat.body}</small>
+              <span className="conversation-summary"><small><span className="channel-badge" data-channel={channelName} title={channelName}><span aria-hidden="true">{channelName[0]}</span><span className="sr-only">{channelName}: </span></span>{chat.body}</small>
                 {unread && <span className="unread-count" aria-label={`${count} unread messages`}>{count > 99 ? '99+' : count}</span>}
               </span>
               {(chat.resolvedAt || (showAllAssigned && chat.assignedToName)) && <small className="conversation-assignment">
@@ -525,10 +539,10 @@ function Inbox() {
       <header>
         <Link className="back-link" href="/inbox">Back to inbox</Link>
         <div className="chat-identity">
-          <span className="avatar contact-avatar" aria-hidden="true">{avatarLetter(selected?.contactName || contact)}</span>
+          <span className="avatar contact-avatar" aria-hidden="true">{avatarLetter(selectedLabel)}</span>
           <div className="chat-contact">
-            <h2>{selected?.contactName || contact}</h2>
-            <div className="chat-phone">
+            <h2>{selectedLabel}</h2>
+            {messenger ? <small>Messenger</small> : <div className="chat-phone">
               {selected?.contactName && <small>{/^\d+$/.test(contact) ? '+' + contact : contact}</small>}
               <button type="button" className="chat-copy" aria-label="Copy contact number" title="Copy contact number"
                 onClick={async () => {
@@ -540,7 +554,7 @@ function Inbox() {
                   }
                 }}><span aria-hidden="true" /></button>
               <small role="status">{copyStatus?.contact === contact ? copyStatus.message : ''}</small>
-            </div>
+            </div>}
           </div>
         </div>
         <details key={`menu-${contact}`} className="chat-more" onBlur={event => {
@@ -637,8 +651,8 @@ function Inbox() {
               {picked.files.length > 1 ? <div className="attachment-preview-grid">
                 {picked.files.map(item => <AttachmentPreview key={item.id} file={item.file} />)}
               </div> : <AttachmentPreview key={picked.files[0].id} file={picked.files[0].file} />}
-            </div> : <label><span className="sr-only">Reply</span><textarea ref={replyInput} placeholder={selected?.contactName ? `Type a message to ${selected.contactName}…` : 'Write a reply…'} rows={2} value={reply} maxLength={4096} disabled={!canReply || sending || recording} onChange={event => setDraft({ contact, text: event.target.value })} /></label>}
-            {!picked && <div className="composer-tools"><label className="attachment-picker">
+            </div> : <label><span className="sr-only">Reply</span><textarea ref={replyInput} placeholder={selected?.contactName ? `Type a message to ${selected.contactName}…` : 'Write a reply…'} rows={2} value={reply} maxLength={replyLimit} disabled={!canReply || sending || recording} onChange={event => setDraft({ contact, text: event.target.value })} /></label>}
+            {!picked && <div className="composer-tools">{!messenger && <><label className="attachment-picker">
               <input className="sr-only" type="file" multiple disabled={!canReply || sending || recording}
                 accept={Object.keys(attachmentMimes).map(ext => '.' + ext).join(',')} onChange={event => {
                   const files = Array.from(event.currentTarget.files ?? []);
@@ -661,7 +675,7 @@ function Inbox() {
             </label>
               <VoiceRecorder key={contact} disabled={!canReply || sending} onBusy={setRecording}
                 onError={message => setSendError({ contact, message })}
-                onFile={(file, voice) => setAttachment({ contact, files: [{ file, id: crypto.randomUUID() }], recorded: true, voice })} />
+                onFile={(file, voice) => setAttachment({ contact, files: [{ file, id: crypto.randomUUID() }], recorded: true, voice })} /></>}
               <select className="composer-quick-replies" aria-label="Quick replies" value="" disabled={quickRepliesDisabled || !quickReplies.length}
                 onChange={event => insertQuickReply(quickReplies.find(item => item.shortcut === event.target.value)?.body ?? '')}>
                 <option value="">{quickRepliesError ? 'Quick replies unavailable' : 'Quick Replies'}</option>
