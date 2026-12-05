@@ -16,7 +16,7 @@ const deliveryLabels: Record<string, string> = {
   pending: 'Sending', accepted: 'Submitted', sent: 'Sent', delivered: 'Delivered',
   read: 'Read', failed: 'Failed', unconfirmed: 'Delivery unconfirmed'
 };
-const inboxFilters = ['All', 'Unread', 'Mine', 'Unassigned', 'Resolved'] as const;
+const inboxFilters = ['All', 'Unread', 'Mine', 'Unassigned', 'Resolved', 'All Assigned'] as const;
 type InboxFilter = typeof inboxFilters[number];
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
@@ -98,6 +98,7 @@ function Inbox() {
   const user = useContext(WorkspaceUser);
   const contact = useSearchParams().get('contact') ?? '';
   const [chats, setChats] = useState<Chat[]>();
+  const [assignedChats, setAssignedChats] = useState<Chat[]>();
   const [thread, setThread] = useState<{ contact: string; messages: Message[] }>();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<InboxFilter>('All');
@@ -120,14 +121,17 @@ function Inbox() {
   const threadLoaded = thread?.contact === contact;
   const messages = threadLoaded ? thread.messages : [];
   const latestIncoming = messages.findLast(message => message.incoming);
-  const selected = chats?.find(chat => chat.contact === contact);
+  const showAllAssigned = Boolean(user?.admin && filter === 'All Assigned');
+  const displayedChats = showAllAssigned ? assignedChats : chats;
+  const selected = displayedChats?.find(chat => chat.contact === contact);
   const lastIncomingAt = selected?.latestIncomingAt ?? latestIncoming?.createdAt;
   const replyWindowOpen = Boolean(lastIncomingAt && Date.now() - Date.parse(lastIncomingAt) < 86_400_000);
   const canReply = Boolean(selected && user && replyWindowOpen && !selected.resolvedAt &&
     (user.admin || selected.assignedToId === user.id));
   const unreadChats = chats?.filter(chat => !chat.resolvedAt && (chat.unreadCount ?? 0) > 0).length ?? 0;
-  const filtered = chats?.filter(chat => {
+  const filtered = displayedChats?.filter(chat => {
     if (!`${chat.contactName ?? ''} ${chat.contact} ${chat.body}`.toLowerCase().includes(search.trim().toLowerCase())) return false;
+    if (showAllAssigned) return Boolean(chat.assignedToId);
     if (filter === 'Resolved') return Boolean(chat.resolvedAt);
     if (chat.resolvedAt) return false;
     if (filter === 'Unread') return (chat.unreadCount ?? 0) > 0;
@@ -169,9 +173,13 @@ function Inbox() {
             setThreadError(errorMessage(failure));
           }
         }
-        const list = await api<Chat[]>('chats', 'GET', undefined, controller.signal);
+        const [list, assigned] = await Promise.all([
+          api<Chat[]>('chats', 'GET', undefined, controller.signal),
+          showAllAssigned ? api<Chat[]>('chats?scope=assigned', 'GET', undefined, controller.signal) : Promise.resolve(undefined)
+        ]);
         if (controller.signal.aborted) return;
         setChats(list);
+        if (assigned) setAssignedChats(assigned);
         setRefreshError('');
       } catch (failure) {
         if (!controller.signal.aborted) setRefreshError(errorMessage(failure));
@@ -181,7 +189,7 @@ function Inbox() {
     }
     void refresh();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [contact, sending, workflowRefresh]);
+  }, [contact, sending, workflowRefresh, showAllAssigned]);
 
   useEffect(() => {
     if (!term) viewport.current?.scrollTo(0, viewport.current.scrollHeight);
@@ -207,8 +215,12 @@ function Inbox() {
       if (document.visibilityState !== 'visible' || !incomingId || markingSeen.current.has(incomingId)) return;
       markingSeen.current.add(incomingId);
       void api(`chats/${encodeURIComponent(contact)}/seen`, 'POST', { messageId: incomingId })
-        .then(() => setChats(list => list?.map(chat => chat.contact === contact && chat.latestIncomingId === incomingId
-          ? { ...chat, unreadCount: 0 } : chat)))
+        .then(() => {
+          const clearUnread = (list?: Chat[]) => list?.map(chat => chat.contact === contact && chat.latestIncomingId === incomingId
+            ? { ...chat, unreadCount: 0 } : chat);
+          setChats(clearUnread);
+          setAssignedChats(clearUnread);
+        })
         .catch(() => { /* The next inbox refresh retries the read receipt. */ })
         .finally(() => markingSeen.current.delete(incomingId));
     }
@@ -268,7 +280,7 @@ function Inbox() {
       <header><div className="inbox-title"><h1>Inbox</h1>{chats && <span aria-label={chats.length + ' conversations'}>{chats.length}</span>}</div>
         <input type="search" aria-label="Search conversations" placeholder="Search by name, number or message" value={search} onChange={event => setSearch(event.target.value)} />
         <div className="inbox-filters" role="group" aria-label="Conversation filter">
-          {inboxFilters.map(name => <button key={name} type="button" aria-pressed={filter === name} onClick={() => setFilter(name)}>
+          {inboxFilters.filter(name => name !== 'All Assigned' || user?.admin).map(name => <button key={name} type="button" aria-pressed={filter === name} onClick={() => setFilter(name)}>
             {name}{name === 'Unread' && unreadChats > 0 && ` ${unreadChats}`}
           </button>)}
         </div>
@@ -284,13 +296,13 @@ function Inbox() {
             <span className="conversation-summary"><small>{chat.body}</small>
               {unread && <span className="unread-count" aria-label={`${count} unread messages`}>{count > 99 ? '99+' : count}</span>}
             </span>
-            {(chat.resolvedAt || chat.assignedToName) && <small>{chat.resolvedAt ? 'Resolved' : chat.assignedToName}</small>}
+            {(chat.resolvedAt || chat.assignedToName) && <small>{[chat.assignedToName, chat.resolvedAt && 'Resolved'].filter(Boolean).join(' · ')}</small>}
           </span>
         </Link>
       </li>;
       })}</ul>
       {refreshError && <p className="error list-status" role="alert">{refreshError}</p>}
-      {!refreshError && (!chats ? <Loader label="Loading conversations…" /> :
+      {!refreshError && (!displayedChats ? <Loader label="Loading conversations…" /> :
         !filtered?.length && <p className="muted list-status" role="status">{search || filter !== 'All' ? 'No matching conversations.' : 'No open conversations.'}</p>)}
     </aside>
     {contact ? <section className="chat" aria-label="Conversation">
@@ -310,6 +322,8 @@ function Inbox() {
           onChange={state => {
             setChats(list => list?.flatMap(chat => chat.contact !== contact ? [chat] :
               !state.assignedToId || state.assignedToId === user.id ? [{ ...chat, ...state }] : []));
+            setAssignedChats(list => list?.flatMap(chat => chat.contact !== contact ? [chat] :
+              state.assignedToId ? [{ ...chat, ...state }] : []));
             setWorkflowRefresh(value => value + 1);
           }} />}
       </header>
