@@ -6,7 +6,8 @@ import { type FormEvent, Suspense, useContext, useEffect, useLayoutEffect, useRe
 import { api, errorMessage, WorkspaceUser, type Chat, type QuickReply } from '../../client';
 import Loader from '../../../components/loader';
 import { ChannelSelect, contactLabel, isMessengerContact } from '../../../components/channel-select';
-import VoiceRecorder, { maxAttachmentBytes } from './_components/voice-recorder';
+import VoiceRecorder from './_components/voice-recorder';
+import AttachmentPicker from './_components/attachment-picker';
 import ChatWorkflowControls from './_components/chat-workflow';
 import ImageGallery from './_components/image-gallery';
 import PdfPreview from './_components/pdf-preview';
@@ -75,10 +76,6 @@ function avatarLetter(name?: string | null) {
 }
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
-const attachmentMimes: Record<string, string> = {
-  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', pdf: 'application/pdf',
-  mp3: 'audio/mpeg', ogg: 'audio/ogg', opus: 'audio/ogg', m4a: 'audio/mp4', mp4: 'video/mp4'
-};
 
 function activityLabel(value: string) {
   const date = new Date(value);
@@ -451,7 +448,7 @@ function Inbox() {
           const result = await api<{ status: string }>('chats/' + encodeURIComponent(contact) + '/attachment', 'POST', payload);
           if (result.status === 'failed') {
             remaining[0] = { id: crypto.randomUUID(), file };
-            throw new Error('WhatsApp could not send this file. You can try again.');
+            throw new Error(`${messenger ? 'Messenger' : 'WhatsApp'} could not send this file. You can try again.`);
           }
           remaining.shift();
         }
@@ -652,30 +649,17 @@ function Inbox() {
                 {picked.files.map(item => <AttachmentPreview key={item.id} file={item.file} />)}
               </div> : <AttachmentPreview key={picked.files[0].id} file={picked.files[0].file} />}
             </div> : <label><span className="sr-only">Reply</span><textarea ref={replyInput} placeholder={selected?.contactName ? `Type a message to ${selected.contactName}…` : 'Write a reply…'} rows={2} value={reply} maxLength={replyLimit} disabled={!canReply || sending || recording} onChange={event => setDraft({ contact, text: event.target.value })} /></label>}
-            {!picked && <div className="composer-tools">{!messenger && <><label className="attachment-picker">
-              <input className="sr-only" type="file" multiple disabled={!canReply || sending || recording}
-                accept={Object.keys(attachmentMimes).map(ext => '.' + ext).join(',')} onChange={event => {
-                  const files = Array.from(event.currentTarget.files ?? []);
-                  event.currentTarget.value = '';
-                  if (!files.length) return;
-                  const types = files.map(file => attachmentMimes[file.name.split('.').at(-1)?.toLowerCase() ?? '']);
-                  if (files.length > maxAlbumImages || (files.length > 1 && types.some(type => !type?.startsWith('image/')))) {
-                    setSendError({ contact, message: `Choose up to ${maxAlbumImages} JPG or PNG photos, or one other file.` });
-                    return;
-                  }
-                  if (files.some((file, index) => !types[index] || !file.size || file.size > maxAttachmentBytes)) {
-                    setSendError({ contact, message: 'Choose a JPG, PNG, PDF, MP3, OGG, M4A or MP4 file up to 4 MB.' });
-                    return;
-                  }
+            {!picked && <div className="composer-tools">
+              <AttachmentPicker disabled={!canReply || sending || recording} maxImages={maxAlbumImages}
+                onError={message => setSendError({ contact, message })}
+                onFiles={files => {
                   setSendError({ contact, message: '' });
                   setAttachment({ contact, batchId: files.length > 1 ? crypto.randomUUID() : undefined,
-                    files: files.map((file, index) => ({ id: crypto.randomUUID(), file: new File([file], file.name, { type: types[index] }) })) });
+                    files: files.map(file => ({ id: crypto.randomUUID(), file })) });
                 }} />
-              <span className="sr-only">Attach file</span><span className="composer-paperclip" aria-hidden="true" />
-            </label>
               <VoiceRecorder key={contact} disabled={!canReply || sending} onBusy={setRecording}
                 onError={message => setSendError({ contact, message })}
-                onFile={(file, voice) => setAttachment({ contact, files: [{ file, id: crypto.randomUUID() }], recorded: true, voice })} /></>}
+                onFile={(file, voice) => setAttachment({ contact, files: [{ file, id: crypto.randomUUID() }], recorded: true, voice })} />
               <select className="composer-quick-replies" aria-label="Quick replies" value="" disabled={quickRepliesDisabled || !quickReplies.length}
                 onChange={event => insertQuickReply(quickReplies.find(item => item.shortcut === event.target.value)?.body ?? '')}>
                 <option value="">{quickRepliesError ? 'Quick replies unavailable' : 'Quick Replies'}</option>
