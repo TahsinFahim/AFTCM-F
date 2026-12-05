@@ -8,9 +8,10 @@ import Loader from '../../../components/loader';
 import VoiceRecorder, { maxAttachmentBytes } from './_components/voice-recorder';
 import ChatWorkflowControls from './_components/chat-workflow';
 import ImageGallery from './_components/image-gallery';
+import PdfPreview from './_components/pdf-preview';
 import { pollWhileVisible } from './_hooks/poll-while-visible';
 
-type Attachment = { kind: 'image' | 'document' | 'video'; filename?: string | null; available: boolean };
+type Attachment = { kind: 'image' | 'document' | 'video'; filename?: string | null; available: boolean; preview?: 'pdf' };
 type Quote = { id: string; incoming: boolean; body: string; contactName?: string | null; attachmentFilename?: string | null; sender?: { name: string } | null };
 type Message = Quote & { status: string; createdAt: string; whatsappId?: string | null; audioAvailable?: boolean; attachment?: Attachment; replyTo?: Quote | null; attachmentBatchId?: string | null; senderId?: string | null };
 type AttachmentDraft = { contact: string; files: { id: string; file: File }[]; batchId?: string; recorded?: boolean; voice?: boolean };
@@ -130,6 +131,7 @@ function MessageMedia({ id, attachment, caption }: { id: string; attachment: Att
     {!available || failed ? <span role="status">{filename || label} unavailable</span> :
       kind === 'image' ? <ImageGallery images={[{ id, available }]} /> :
       kind === 'video' ? <video src={url} aria-label="Video shared in this conversation" controls preload="none" onError={() => setFailed(true)} /> :
+        attachment.preview === 'pdf' || /\.pdf$/i.test(filename ?? '') ? <PdfPreview url={url} filename={filename || 'Document.pdf'} /> :
         <a className="action-link" href={url} download={filename || 'Attachment'}>Download {filename || 'file'}</a>}
     {caption && <div>{caption}</div>}
   </div>;
