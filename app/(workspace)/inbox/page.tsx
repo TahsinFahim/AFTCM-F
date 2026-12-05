@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -408,42 +408,44 @@ function Inbox() {
           <QuotePreview message={quoted} contactName={selected?.contactName} />
           <button type="button" className="secondary" disabled={sending} onClick={() => chooseQuote()}>Remove quote</button>
         </div>}
-        <div className="composer-fields">
-          {picked ? <div className="attachment-preview">
-            <div><strong>{picked.recorded ? 'Voice recording' : picked.file.name}</strong><small>{(picked.file.size / 1_000_000).toFixed(2)} MB</small></div>
-            <button type="button" className="secondary" disabled={sending} onClick={() => setAttachment(undefined)}>Remove</button>
-            <AttachmentPreview key={picked.id} file={picked.file} />
-          </div> : <label><span className="sr-only">Reply</span><textarea ref={replyInput} placeholder={selected?.contactName ? `Type a message to ${selected.contactName}…` : 'Write a reply…'} rows={2} value={reply} maxLength={4096} disabled={!canReply || sending || recording} onChange={event => setDraft({ contact, text: event.target.value })} /></label>}
-          {!picked && <div className="composer-tools"><label className="attachment-picker">
-            <input className="sr-only" type="file" disabled={!canReply || sending || recording}
-              accept={Object.keys(attachmentMimes).map(ext => '.' + ext).join(',')} onChange={event => {
-                const file = event.currentTarget.files?.[0];
-                event.currentTarget.value = '';
-                if (!file) return;
-                const extension = file.name.split('.').at(-1)?.toLowerCase() ?? '';
-                const type = attachmentMimes[extension];
-                if (!type || !file.size || file.size > maxAttachmentBytes) {
-                  setSendError({ contact, message: 'Choose a JPG, PNG, PDF, MP3, OGG, M4A or MP4 file up to 4 MB.' });
-                  return;
-                }
-                setSendError({ contact, message: '' });
-                setAttachment({ contact, id: crypto.randomUUID(), file: new File([file], file.name, { type }) });
-              }} />
-            <span>Attach file</span>
-          </label>
-            <VoiceRecorder key={contact} disabled={!canReply || sending} onBusy={setRecording}
-              onError={message => setSendError({ contact, message })}
-              onFile={(file, voice) => setAttachment({ contact, file, id: crypto.randomUUID(), recorded: true, voice })} />
-            <div className="quick-reply-shortcuts" aria-label="Quick reply shortcuts">
-              {quickReplies.map(item => <button key={item.shortcut} type="button" disabled={quickRepliesDisabled} onClick={() => insertQuickReply(item.text)}>
-                <span>{item.shortcut}</span>{item.label}
-              </button>)}
-            </div>
-          </div>}
+        <div className="composer-body">
+          <div className="composer-fields">
+            {picked ? <div className="attachment-preview">
+              <div><strong>{picked.recorded ? 'Voice recording' : picked.file.name}</strong><small>{(picked.file.size / 1_000_000).toFixed(2)} MB</small></div>
+              <button type="button" className="secondary" disabled={sending} onClick={() => setAttachment(undefined)}>Remove</button>
+              <AttachmentPreview key={picked.id} file={picked.file} />
+            </div> : <label><span className="sr-only">Reply</span><textarea ref={replyInput} placeholder={selected?.contactName ? `Type a message to ${selected.contactName}…` : 'Write a reply…'} rows={2} value={reply} maxLength={4096} disabled={!canReply || sending || recording} onChange={event => setDraft({ contact, text: event.target.value })} /></label>}
+            {!picked && <div className="composer-tools"><label className="attachment-picker">
+              <input className="sr-only" type="file" disabled={!canReply || sending || recording}
+                accept={Object.keys(attachmentMimes).map(ext => '.' + ext).join(',')} onChange={event => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = '';
+                  if (!file) return;
+                  const extension = file.name.split('.').at(-1)?.toLowerCase() ?? '';
+                  const type = attachmentMimes[extension];
+                  if (!type || !file.size || file.size > maxAttachmentBytes) {
+                    setSendError({ contact, message: 'Choose a JPG, PNG, PDF, MP3, OGG, M4A or MP4 file up to 4 MB.' });
+                    return;
+                  }
+                  setSendError({ contact, message: '' });
+                  setAttachment({ contact, id: crypto.randomUUID(), file: new File([file], file.name, { type }) });
+                }} />
+              <span className="sr-only">Attach file</span><span className="composer-paperclip" aria-hidden="true" />
+            </label>
+              <VoiceRecorder key={contact} disabled={!canReply || sending} onBusy={setRecording}
+                onError={message => setSendError({ contact, message })}
+                onFile={(file, voice) => setAttachment({ contact, file, id: crypto.randomUUID(), recorded: true, voice })} />
+              <div className="quick-reply-shortcuts" aria-label="Quick reply shortcuts">
+                {quickReplies.map(item => <button key={item.shortcut} type="button" disabled={quickRepliesDisabled} onClick={() => insertQuickReply(item.text)}>
+                  <span>{item.shortcut}</span>{item.label}
+                </button>)}
+              </div>
+            </div>}
+          </div>
+          <button className="composer-send" aria-label={picked?.recorded ? 'Send voice' : picked ? 'Send file' : 'Send reply'} disabled={!canReply || sending || recording || (!picked && !reply.trim())}>
+            {sending ? <Loader label="Sending…" variant="inline" /> : <span aria-hidden="true">➤</span>}
+          </button>
         </div>
-        <button className="composer-send" aria-label={picked?.recorded ? 'Send voice' : picked ? 'Send file' : 'Send reply'} disabled={!canReply || sending || recording || (!picked && !reply.trim())}>
-          {sending ? <Loader label="Sending…" variant="inline" /> : <span aria-hidden="true">➤</span>}
-        </button>
         {threadLoaded && selected && !canReply && <small>{selected.resolvedAt ? 'Reopen this conversation to reply.' :
           !replyWindowOpen ? 'A new customer message opens the 24-hour reply window.' :
             selected.assignedToId ? 'Only the assigned team member or an administrator can reply.' : 'Assign this conversation to yourself to reply.'}</small>}
