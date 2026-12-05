@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from 'react';
-import { api, ApiError, errorMessage, initials, type User } from '../client';
+import { api, ApiError, errorMessage, initials, WorkspaceUser, type User } from '../client';
 
 const pages = [
   { href: '/inbox', label: 'Inbox', mark: 'inbox', admin: false },
@@ -93,7 +93,7 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
       {error && <p role="alert" className="error banner">{error}</p>}
       {pages.some(page => page.href === path && page.admin) && !user.admin
         ? <div className="page"><h1>Access restricted</h1><Link href="/inbox">Back to Inbox</Link></div>
-        : children}
+        : <WorkspaceUser.Provider value={user}>{children}</WorkspaceUser.Provider>}
     </main>
   </div>;
 }

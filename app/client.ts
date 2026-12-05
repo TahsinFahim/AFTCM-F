@@ -1,7 +1,10 @@
 ﻿'use client';
 
+import { createContext } from 'react';
+
 export type User = { id: string; name: string; email: string; admin: boolean; active: boolean };
-export type Chat = { contact: string; contactName?: string; body: string; createdAt: string };
+export type Chat = { contact: string; contactName?: string; body: string; createdAt: string; latestIncomingId?: string | null };
+export const WorkspaceUser = createContext<User | null>(null);
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }

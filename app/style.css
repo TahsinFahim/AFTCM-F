@@ -56,7 +56,9 @@ small, .muted { color: var(--muted); }
 .account-row { display: flex; align-items: center; gap: .7rem; }
 .account-row > div { min-width: 0; overflow-wrap: anywhere; }
 .dashboard-main { min-width: 0; }
-.inbox { display: grid; grid-template-columns: clamp(18rem, 32vw, 28rem) minmax(0, 1fr); height: 100dvh; }
+.dashboard:has(.inbox) { height: 100dvh; min-height: 0; }
+.dashboard-main:has(.inbox) { display: flex; flex-direction: column; min-height: 0; }
+.inbox { display: grid; grid-template-columns: clamp(18rem, 32vw, 28rem) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1; min-height: 0; }
 .conversation-list { background: white; border-right: 1px solid var(--line); overflow: auto; }
 .conversation-list header { position: sticky; top: 0; z-index: 1; padding: 1.45rem 1.1rem 1rem; background: white; }
 .inbox-title { display: flex; align-items: center; gap: .65rem; }
@@ -68,10 +70,12 @@ small, .muted { color: var(--muted); }
 .conversation-list a[aria-current="true"] { background: var(--soft); border-color: #d6dffe; }
 .conversation-preview { min-width: 0; flex: 1; display: grid; gap: .22rem; }
 .conversation-summary { display: flex; justify-content: space-between; align-items: baseline; gap: .4rem; }
-.conversation-summary strong, .conversation-preview > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conversation-name, .conversation-preview > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conversation-name { font-weight: 400; }
+.unread .conversation-name { font-weight: 700; }
 .conversation-summary time { flex: none; font-size: .7rem; color: var(--muted); }
 .list-status { padding: .8rem 1rem; }
-.chat { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; }
+.chat { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
 .chat header, .composer { padding: 1rem clamp(.85rem, 3vw, 1.5rem); background: white; }
 .chat header { display: flex; gap: 1rem; align-items: center; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .back-link { display: none; }
@@ -117,7 +121,7 @@ tr:last-child td { border-bottom: 0; }
   .navigation nav a { display: flex; align-items: center; padding: .45rem .65rem; }
   .account { display: flex; align-items: center; }
   .chat-avatar { display: none; }
-  .inbox { height: calc(100dvh - 6.6rem); min-height: 24rem; }
+  .dashboard-main:has(.inbox) { flex: 1; }
 }
 @media (max-width: 620px) {
   .inbox { grid-template-columns: minmax(0, 1fr); }

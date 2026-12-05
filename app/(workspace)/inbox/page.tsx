@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { type FormEvent, Suspense, useEffect, useRef, useState } from 'react';
-import { api, errorMessage, initials, type Chat } from '../../client';
+import { type FormEvent, Suspense, useContext, useEffect, useRef, useState } from 'react';
+import { api, errorMessage, initials, WorkspaceUser, type Chat } from '../../client';
 
 type Message = { id: string; incoming: boolean; body: string; status: string; createdAt: string; sender?: { name: string } };
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -14,8 +14,16 @@ function activityLabel(value: string) {
   return date.toDateString() === new Date().toDateString() ? timeFormat.format(date) : dateFormat.format(date);
 }
 
+function readSeenMessages(key: string): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(key) ?? '{}') ?? {}; }
+  catch { return {}; }
+}
+
 function Inbox() {
+  const user = useContext(WorkspaceUser);
+  const seenKey = 'onehaatbd:seen:' + user?.id;
   const contact = useSearchParams().get('contact') ?? '';
+  const [seen, setSeen] = useState<Record<string, string>>({});
   const [chats, setChats] = useState<Chat[]>();
   const [thread, setThread] = useState<{ contact: string; messages: Message[] }>();
   const [search, setSearch] = useState('');
@@ -32,6 +40,7 @@ function Inbox() {
   const selected = chats?.find(chat => chat.contact === contact);
   const filtered = chats?.filter(chat => `${chat.contactName ?? ''} ${chat.contact} ${chat.body}`.toLowerCase().includes(search.trim().toLowerCase()));
   const lastMessageId = messages.at(-1)?.id;
+  const incomingId = latestIncoming?.id;
   const reply = draft.contact === contact ? draft.text : '';
 
   useEffect(() => {
@@ -61,6 +70,30 @@ function Inbox() {
     viewport.current?.scrollTo(0, viewport.current.scrollHeight);
   }, [contact, lastMessageId]);
 
+  useEffect(() => {
+    setSeen(readSeenMessages(seenKey));
+    function sync(event: StorageEvent) {
+      if (event.key === seenKey) setSeen(readSeenMessages(seenKey));
+    }
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, [seenKey]);
+
+  useEffect(() => {
+    if (!contact || !incomingId) return;
+    function markSeen() {
+      if (document.visibilityState !== 'visible') return;
+      const saved = readSeenMessages(seenKey);
+      if (saved[contact] === incomingId) return;
+      const updated = { ...saved, [contact]: incomingId };
+      try { localStorage.setItem(seenKey, JSON.stringify(updated)); } catch { /* In-memory state still works. */ }
+      setSeen(previous => ({ ...previous, ...updated }));
+    }
+    markSeen();
+    document.addEventListener('visibilitychange', markSeen);
+    return () => document.removeEventListener('visibilitychange', markSeen);
+  }, [contact, incomingId, seenKey]);
+
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (sending || !canReply || !reply.trim()) return;
@@ -82,13 +115,16 @@ function Inbox() {
     <aside className="conversation-list">
       <header><div className="inbox-title"><h1>Inbox</h1>{chats && <span aria-label={chats.length + ' conversations'}>{chats.length}</span>}</div>
         <input type="search" aria-label="Search conversations" placeholder="Search by name, number or message" value={search} onChange={event => setSearch(event.target.value)} /></header>
-      <ul>{filtered?.map(chat => <li key={chat.contact}>
-        <Link href={'/inbox?contact=' + encodeURIComponent(chat.contact)} scroll={false} aria-current={contact === chat.contact ? 'true' : undefined}>
+      <ul>{filtered?.map(chat => {
+        const unread = Boolean(chat.latestIncomingId && chat.latestIncomingId !== seen[chat.contact]);
+        return <li key={chat.contact}>
+        <Link href={'/inbox?contact=' + encodeURIComponent(chat.contact)} scroll={false} aria-current={contact === chat.contact ? 'true' : undefined} className={unread ? 'unread' : undefined}>
           <span className="avatar" aria-hidden="true">{initials(chat.contactName || chat.contact).slice(0, 2)}</span>
-          <span className="conversation-preview"><span className="conversation-summary"><strong>{chat.contactName || chat.contact}</strong>
+          <span className="conversation-preview"><span className="conversation-summary"><span className="conversation-name">{chat.contactName || chat.contact}{unread && <span className="sr-only">, unread</span>}</span>
             <time dateTime={chat.createdAt}>{activityLabel(chat.createdAt)}</time></span><small>{chat.body}</small></span>
         </Link>
-      </li>)}</ul>
+      </li>;
+      })}</ul>
       {refreshError && <p className="error list-status" role="alert">{refreshError}</p>}
       {!refreshError && !filtered?.length && <p className="muted list-status" role="status">{!chats ? 'Loading conversations…' : search ? 'No matching conversations.' : 'No conversations yet.'}</p>}
     </aside>
