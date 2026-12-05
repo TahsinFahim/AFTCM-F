@@ -12,7 +12,7 @@ const pages = [
   { href: '/team', label: 'Team', mark: 'team', admin: true },
   { href: '/reports', label: 'Reports', mark: 'reports', admin: true },
   { href: '/billing-usage', label: 'Billing & Usage', mark: 'billing', admin: true },
-  { href: '/quick-replies', label: 'Quick Replies', mark: 'inbox', admin: true }
+  { href: '/quick-replies', label: 'Quick Replies', mark: 'quick-replies', admin: true }
 ];
 
 export default function WorkspaceLayout({ children }: { children: ReactNode }) {
@@ -85,13 +85,15 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
       <Link className="brand" href="/inbox" aria-label="Onehaatbd Inbox"><span className="brand-mark" aria-hidden="true">O</span></Link>
       <nav aria-label="Workspace">
         {pages.filter(page => user.admin || !page.admin).map(page =>
-          <Link key={page.href} href={page.href} aria-current={path === page.href ? 'page' : undefined}>
-            <span className={'nav-mark mark-' + page.mark} aria-hidden="true" />{page.label}
+          <Link key={page.href} href={page.href} title={page.label} aria-label={page.label} aria-current={path === page.href ? 'page' : undefined}>
+            <span className={'nav-mark mark-' + page.mark} aria-hidden="true" />
           </Link>)}
       </nav>
       <div className="account">
         <span className="avatar" title={user.name} aria-label={user.name}>{initials(user.name)}</span>
-        <button className="secondary" disabled={busy} onClick={() => void signOut()}>{busy ? <Loader label="Signing out…" variant="inline" /> : 'Sign out'}</button>
+        <button className="secondary" type="button" title={busy ? 'Signing out…' : 'Sign out'} aria-label={busy ? 'Signing out' : 'Sign out'} aria-busy={busy} disabled={busy} onClick={() => void signOut()}>
+          <span className="nav-mark mark-sign-out" aria-hidden="true" />
+        </button>
       </div>
     </aside>
     <main className="dashboard-main">
