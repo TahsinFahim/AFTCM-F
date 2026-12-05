@@ -3,7 +3,8 @@
 import { createContext } from 'react';
 
 export type User = { id: string; name: string; email: string; admin: boolean; active: boolean };
-export type Chat = { contact: string; contactName?: string; body: string; createdAt: string; latestIncomingId?: string | null; latestIncomingAt?: string | null; unreadCount?: number };
+export type ChatWorkflow = { assignedToId: string | null; assignedToName: string | null; resolvedAt: string | null };
+export type Chat = Partial<ChatWorkflow> & { contact: string; contactName?: string; body: string; createdAt: string; latestIncomingId?: string | null; latestIncomingAt?: string | null; unreadCount?: number };
 export const WorkspaceUser = createContext<User | null>(null);
 
 export class ApiError extends Error {

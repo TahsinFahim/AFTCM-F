@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { type FormEvent, Suspense, useEffect, useRef, useState } from 'react';
-import { api, errorMessage, initials, type Chat } from '../../client';
+import { type FormEvent, Suspense, useContext, useEffect, useRef, useState } from 'react';
+import { api, errorMessage, initials, WorkspaceUser, type Chat } from '../../client';
 import Loader from '../../loader';
 import VoiceRecorder, { maxAttachmentBytes } from './voice-recorder';
+import ChatWorkflowControls from './chat-workflow';
 
 type Attachment = { kind: 'image' | 'document' | 'video'; filename?: string | null; available: boolean };
 type Quote = { id: string; incoming: boolean; body: string; contactName?: string | null; attachmentFilename?: string | null; sender?: { name: string } | null };
@@ -15,6 +16,8 @@ const deliveryLabels: Record<string, string> = {
   pending: 'Sending', accepted: 'Submitted', sent: 'Sent', delivered: 'Delivered',
   read: 'Read', failed: 'Failed', unconfirmed: 'Delivery unconfirmed'
 };
+const inboxFilters = ['All', 'Unread', 'Mine', 'Unassigned', 'Resolved'] as const;
+type InboxFilter = typeof inboxFilters[number];
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 const attachmentMimes: Record<string, string> = {
@@ -92,11 +95,13 @@ function MessageMedia({ id, attachment, caption }: { id: string; attachment: Att
 }
 
 function Inbox() {
+  const user = useContext(WorkspaceUser);
   const contact = useSearchParams().get('contact') ?? '';
   const [chats, setChats] = useState<Chat[]>();
   const [thread, setThread] = useState<{ contact: string; messages: Message[] }>();
   const [search, setSearch] = useState('');
-  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [filter, setFilter] = useState<InboxFilter>('All');
+  const [workflowRefresh, setWorkflowRefresh] = useState(0);
   const [chatSearch, setChatSearch] = useState<{ contact: string; value: string }>();
   const [searchResult, setSearchResult] = useState<{ contact: string; term: string; messages?: Message[]; error?: string }>();
   const [quote, setQuote] = useState<{ contact: string; message: Quote }>();
@@ -115,10 +120,19 @@ function Inbox() {
   const latestIncoming = messages.findLast(message => message.incoming);
   const selected = chats?.find(chat => chat.contact === contact);
   const lastIncomingAt = selected?.latestIncomingAt ?? latestIncoming?.createdAt;
-  const canReply = Boolean(lastIncomingAt && Date.now() - Date.parse(lastIncomingAt) < 86_400_000);
-  const unreadChats = chats?.filter(chat => (chat.unreadCount ?? 0) > 0).length ?? 0;
-  const filtered = chats?.filter(chat => (!unreadOnly || (chat.unreadCount ?? 0) > 0) &&
-    `${chat.contactName ?? ''} ${chat.contact} ${chat.body}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const replyWindowOpen = Boolean(lastIncomingAt && Date.now() - Date.parse(lastIncomingAt) < 86_400_000);
+  const canReply = Boolean(selected && user && replyWindowOpen && !selected.resolvedAt &&
+    (user.admin || selected.assignedToId === user.id));
+  const unreadChats = chats?.filter(chat => !chat.resolvedAt && (chat.unreadCount ?? 0) > 0).length ?? 0;
+  const filtered = chats?.filter(chat => {
+    if (!`${chat.contactName ?? ''} ${chat.contact} ${chat.body}`.toLowerCase().includes(search.trim().toLowerCase())) return false;
+    if (filter === 'Resolved') return Boolean(chat.resolvedAt);
+    if (chat.resolvedAt) return false;
+    if (filter === 'Unread') return (chat.unreadCount ?? 0) > 0;
+    if (filter === 'Mine') return chat.assignedToId === user?.id;
+    if (filter === 'Unassigned') return !chat.assignedToId;
+    return true;
+  });
   const lastMessageId = messages.at(-1)?.id;
   const incomingId = latestIncoming?.id;
   const reply = draft.contact === contact ? draft.text : '';
@@ -150,7 +164,7 @@ function Inbox() {
     }
     void refresh();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [contact, sending]);
+  }, [contact, sending, workflowRefresh]);
 
   useEffect(() => {
     if (!term) viewport.current?.scrollTo(0, viewport.current.scrollHeight);
@@ -237,8 +251,9 @@ function Inbox() {
       <header><div className="inbox-title"><h1>Inbox</h1>{chats && <span aria-label={chats.length + ' conversations'}>{chats.length}</span>}</div>
         <input type="search" aria-label="Search conversations" placeholder="Search by name, number or message" value={search} onChange={event => setSearch(event.target.value)} />
         <div className="inbox-filters" role="group" aria-label="Conversation filter">
-          <button type="button" aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>All</button>
-          <button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>Unread{unreadChats > 0 && ` ${unreadChats}`}</button>
+          {inboxFilters.map(name => <button key={name} type="button" aria-pressed={filter === name} onClick={() => setFilter(name)}>
+            {name}{name === 'Unread' && unreadChats > 0 && ` ${unreadChats}`}
+          </button>)}
         </div>
       </header>
       <ul>{filtered?.map(chat => {
@@ -251,13 +266,15 @@ function Inbox() {
             <time dateTime={chat.createdAt}>{activityLabel(chat.createdAt)}</time></span>
             <span className="conversation-summary"><small>{chat.body}</small>
               {unread && <span className="unread-count" aria-label={`${count} unread messages`}>{count > 99 ? '99+' : count}</span>}
-            </span></span>
+            </span>
+            {(chat.resolvedAt || chat.assignedToName) && <small>{chat.resolvedAt ? 'Resolved' : chat.assignedToName}</small>}
+          </span>
         </Link>
       </li>;
       })}</ul>
       {refreshError && <p className="error list-status" role="alert">{refreshError}</p>}
       {!refreshError && (!chats ? <Loader label="Loading conversations…" /> :
-        !filtered?.length && <p className="muted list-status" role="status">{search ? 'No matching conversations.' : unreadOnly ? 'No unread conversations.' : 'No conversations yet.'}</p>)}
+        !filtered?.length && <p className="muted list-status" role="status">{search || filter !== 'All' ? 'No matching conversations.' : 'No open conversations.'}</p>)}
     </aside>
     {contact ? <section className="chat" aria-label="Conversation">
       <header>
@@ -271,6 +288,12 @@ function Inbox() {
         {searchOpen && <input className="chat-search-input" type="search" aria-label="Search messages in this chat"
           autoFocus maxLength={100} placeholder="Search messages or filenames"
           value={chatSearch.value} onChange={event => setChatSearch({ contact, value: event.target.value })} />}
+        {selected && user && <ChatWorkflowControls key={contact} chat={selected} user={user} disabled={sending || recording}
+          onRefresh={() => setWorkflowRefresh(value => value + 1)}
+          onChange={state => {
+            setChats(list => list?.map(chat => chat.contact === contact ? { ...chat, ...state } : chat));
+            setWorkflowRefresh(value => value + 1);
+          }} />}
       </header>
       <div className="messages" ref={viewport}>
         {term ? (result?.error ? <p className="error" role="alert">{result.error}</p> :
@@ -337,7 +360,9 @@ function Inbox() {
         <button disabled={!canReply || sending || recording || (!picked && !reply.trim())}>
           {sending ? <Loader label="Sending…" variant="inline" /> : picked?.recorded ? 'Send voice' : picked ? 'Send file' : 'Send reply'}
         </button>
-        {threadLoaded && !canReply && <small>A new customer message opens the 24-hour reply window.</small>}
+        {threadLoaded && selected && !canReply && <small>{selected.resolvedAt ? 'Reopen this conversation to reply.' :
+          !replyWindowOpen ? 'A new customer message opens the 24-hour reply window.' :
+            selected.assignedToId ? 'Only the assigned team member or an administrator can reply.' : 'Assign this conversation to yourself to reply.'}</small>}
         {sendError.contact === contact && sendError.message && <small className="error" role="alert">{sendError.message}</small>}
       </form>
     </section> : <section className="empty"><div><h2>No conversation selected</h2><p>Select a conversation to read messages and reply.</p></div></section>}
