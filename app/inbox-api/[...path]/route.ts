@@ -16,7 +16,8 @@ async function proxy(request: Request, context: RouteContext<'/inbox-api/[...pat
   const validId = id && id !== '.' && id !== '..' && !/[\\/%]/.test(id);
   const isMedia = path.length === 3 && resource === 'messages' && validId && (action === 'audio' || action === 'attachment');
   const isAttachment = path.length === 3 && resource === 'chats' && validId && action === 'attachment';
-  const allowedMethods = isMedia ? ['GET'] : isAttachment ? ['POST'] : path.length === 1 && Object.hasOwn(methods, resource)
+  const isSeen = path.length === 3 && resource === 'chats' && validId && action === 'seen';
+  const allowedMethods = isMedia ? ['GET'] : isAttachment || isSeen ? ['POST'] : path.length === 1 && Object.hasOwn(methods, resource)
     ? methods[resource]
     : path.length === 2 && validId
       ? resource === 'chats' ? ['GET', 'POST'] : resource === 'team' ? ['PATCH'] : undefined

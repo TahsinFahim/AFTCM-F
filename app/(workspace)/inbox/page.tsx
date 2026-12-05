@@ -2,14 +2,19 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { type FormEvent, Suspense, useContext, useEffect, useRef, useState } from 'react';
-import { api, errorMessage, initials, WorkspaceUser, type Chat } from '../../client';
+import { type FormEvent, Suspense, useEffect, useRef, useState } from 'react';
+import { api, errorMessage, initials, type Chat } from '../../client';
 import Loader from '../../loader';
 import VoiceRecorder, { maxAttachmentBytes } from './voice-recorder';
 
 type Attachment = { kind: 'image' | 'document' | 'video'; filename?: string | null; available: boolean };
-type Message = { id: string; incoming: boolean; body: string; status: string; createdAt: string; audioAvailable?: boolean; attachment?: Attachment; sender?: { name: string } };
+type Quote = { id: string; incoming: boolean; body: string; contactName?: string | null; attachmentFilename?: string | null; sender?: { name: string } | null };
+type Message = Quote & { status: string; createdAt: string; whatsappId?: string | null; audioAvailable?: boolean; attachment?: Attachment; replyTo?: Quote | null };
 const attachmentLabels = { image: 'Image', document: 'File', video: 'Video' };
+const deliveryLabels: Record<string, string> = {
+  pending: 'Sending', accepted: 'Submitted', sent: 'Sent', delivered: 'Delivered',
+  read: 'Read', failed: 'Failed', unconfirmed: 'Delivery unconfirmed'
+};
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 const attachmentMimes: Record<string, string> = {
@@ -22,9 +27,11 @@ function activityLabel(value: string) {
   return date.toDateString() === new Date().toDateString() ? timeFormat.format(date) : dateFormat.format(date);
 }
 
-function readSeenMessages(key: string): Record<string, string> {
-  try { return JSON.parse(localStorage.getItem(key) ?? '{}') ?? {}; }
-  catch { return {}; }
+function QuotePreview({ message, contactName }: { message: Quote; contactName?: string }) {
+  return <div className="quote-preview">
+    <strong>{message.incoming ? message.contactName || contactName || 'Customer' : message.sender?.name || 'Team'}</strong>
+    <span>{message.attachmentFilename || message.body}</span>
+  </div>;
 }
 
 function VoiceMessage({ id, available }: { id: string; available?: boolean }) {
@@ -85,13 +92,14 @@ function IncomingMedia({ id, attachment, body }: { id: string; attachment: Attac
 }
 
 function Inbox() {
-  const user = useContext(WorkspaceUser);
-  const seenKey = 'onehaatbd:seen:' + user?.id;
   const contact = useSearchParams().get('contact') ?? '';
-  const [seen, setSeen] = useState<Record<string, string>>({});
   const [chats, setChats] = useState<Chat[]>();
   const [thread, setThread] = useState<{ contact: string; messages: Message[] }>();
   const [search, setSearch] = useState('');
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [chatSearch, setChatSearch] = useState<{ contact: string; value: string }>();
+  const [searchResult, setSearchResult] = useState<{ contact: string; term: string; messages?: Message[]; error?: string }>();
+  const [quote, setQuote] = useState<{ contact: string; message: Quote }>();
   const [draft, setDraft] = useState({ contact: '', text: '' });
   const [attachment, setAttachment] = useState<{ contact: string; file: File; id: string; recorded?: boolean; voice?: boolean }>();
   const [recording, setRecording] = useState(false);
@@ -99,17 +107,27 @@ function Inbox() {
   const [refreshError, setRefreshError] = useState('');
   const [sendError, setSendError] = useState({ contact: '', message: '' });
   const viewport = useRef<HTMLDivElement>(null);
-  const pendingReply = useRef<{ contact: string; text: string; id: string } | null>(null);
+  const pendingReply = useRef<{ contact: string; text: string; id: string; replyToId?: string } | null>(null);
+  const markingSeen = useRef(new Set<string>());
+  const replyInput = useRef<HTMLTextAreaElement>(null);
   const threadLoaded = thread?.contact === contact;
   const messages = threadLoaded ? thread.messages : [];
   const latestIncoming = messages.findLast(message => message.incoming);
-  const canReply = Boolean(latestIncoming && Date.now() - Date.parse(latestIncoming.createdAt) < 86_400_000);
   const selected = chats?.find(chat => chat.contact === contact);
-  const filtered = chats?.filter(chat => `${chat.contactName ?? ''} ${chat.contact} ${chat.body}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const lastIncomingAt = selected?.latestIncomingAt ?? latestIncoming?.createdAt;
+  const canReply = Boolean(lastIncomingAt && Date.now() - Date.parse(lastIncomingAt) < 86_400_000);
+  const unreadChats = chats?.filter(chat => (chat.unreadCount ?? 0) > 0).length ?? 0;
+  const filtered = chats?.filter(chat => (!unreadOnly || (chat.unreadCount ?? 0) > 0) &&
+    `${chat.contactName ?? ''} ${chat.contact} ${chat.body}`.toLowerCase().includes(search.trim().toLowerCase()));
   const lastMessageId = messages.at(-1)?.id;
   const incomingId = latestIncoming?.id;
   const reply = draft.contact === contact ? draft.text : '';
   const picked = attachment?.contact === contact ? attachment : undefined;
+  const quoted = quote?.contact === contact ? quote.message : undefined;
+  const searchOpen = chatSearch?.contact === contact;
+  const term = searchOpen ? chatSearch.value.trim() : '';
+  const result = searchResult?.contact === contact && searchResult.term === term ? searchResult : undefined;
+  const visibleMessages = term ? result?.messages ?? [] : messages;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -135,32 +153,44 @@ function Inbox() {
   }, [contact, sending]);
 
   useEffect(() => {
-    viewport.current?.scrollTo(0, viewport.current.scrollHeight);
-  }, [contact, lastMessageId]);
+    if (!term) viewport.current?.scrollTo(0, viewport.current.scrollHeight);
+  }, [contact, lastMessageId, term]);
 
   useEffect(() => {
-    setSeen(readSeenMessages(seenKey));
-    function sync(event: StorageEvent) {
-      if (event.key === seenKey) setSeen(readSeenMessages(seenKey));
-    }
-    window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
-  }, [seenKey]);
+    if (!contact || !term) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const data = await api<Message[]>(`chats/${encodeURIComponent(contact)}?q=${encodeURIComponent(term)}`, 'GET', undefined, controller.signal);
+        if (!controller.signal.aborted) setSearchResult({ contact, term, messages: data });
+      } catch (failure) {
+        if (!controller.signal.aborted) setSearchResult({ contact, term, error: errorMessage(failure) });
+      }
+    }, 250);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [contact, term]);
 
   useEffect(() => {
-    if (!contact || !incomingId) return;
+    if (!contact || !incomingId || !selected?.unreadCount || term) return;
     function markSeen() {
-      if (document.visibilityState !== 'visible') return;
-      const saved = readSeenMessages(seenKey);
-      if (saved[contact] === incomingId) return;
-      const updated = { ...saved, [contact]: incomingId };
-      try { localStorage.setItem(seenKey, JSON.stringify(updated)); } catch { /* In-memory state still works. */ }
-      setSeen(previous => ({ ...previous, ...updated }));
+      if (document.visibilityState !== 'visible' || !incomingId || markingSeen.current.has(incomingId)) return;
+      markingSeen.current.add(incomingId);
+      void api(`chats/${encodeURIComponent(contact)}/seen`, 'POST', { messageId: incomingId })
+        .then(() => setChats(list => list?.map(chat => chat.contact === contact && chat.latestIncomingId === incomingId
+          ? { ...chat, unreadCount: 0 } : chat)))
+        .catch(() => { /* The next inbox refresh retries the read receipt. */ })
+        .finally(() => markingSeen.current.delete(incomingId));
     }
     markSeen();
     document.addEventListener('visibilitychange', markSeen);
     return () => document.removeEventListener('visibilitychange', markSeen);
-  }, [contact, incomingId, seenKey]);
+  }, [contact, incomingId, selected, term]);
+
+  function chooseQuote(message?: Quote) {
+    setQuote(message ? { contact, message } : undefined);
+    setAttachment(current => current?.contact === contact ? { ...current, id: crypto.randomUUID() } : current);
+    replyInput.current?.focus();
+  }
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -173,6 +203,7 @@ function Inbox() {
         payload.set('id', picked.id);
         payload.set('file', picked.file);
         if (picked.voice) payload.set('voice', 'true');
+        if (quoted) payload.set('replyToId', quoted.id);
         const result = await api<{ status: string }>('chats/' + encodeURIComponent(contact) + '/attachment', 'POST', payload);
         if (result.status === 'failed') {
           const id = crypto.randomUUID();
@@ -181,18 +212,21 @@ function Inbox() {
           return;
         }
         setAttachment(current => current?.id === picked.id ? undefined : current);
+        setQuote(current => current?.contact === contact ? undefined : current);
       } catch (failure) {
         setSendError({ contact, message: errorMessage(failure) });
       } finally { setSending(false); }
       return;
     }
     const previous = pendingReply.current;
-    const id = previous?.contact === contact && previous.text === reply ? previous.id : crypto.randomUUID();
-    pendingReply.current = { contact, text: reply, id };
+    const replyToId = quoted?.id;
+    const id = previous?.contact === contact && previous.text === reply && previous.replyToId === replyToId ? previous.id : crypto.randomUUID();
+    pendingReply.current = { contact, text: reply, id, replyToId };
     try {
-      await api('chats/' + encodeURIComponent(contact), 'POST', { id, text: reply });
+      await api('chats/' + encodeURIComponent(contact), 'POST', { id, text: reply, replyToId });
       pendingReply.current = null;
       setDraft(current => current.contact === contact ? { contact, text: '' } : current);
+      setQuote(current => current?.contact === contact ? undefined : current);
     } catch (failure) {
       setSendError({ contact, message: errorMessage(failure) });
     } finally { setSending(false); }
@@ -201,52 +235,82 @@ function Inbox() {
   return <div className={contact ? 'inbox has-contact' : 'inbox'}>
     <aside className="conversation-list">
       <header><div className="inbox-title"><h1>Inbox</h1>{chats && <span aria-label={chats.length + ' conversations'}>{chats.length}</span>}</div>
-        <input type="search" aria-label="Search conversations" placeholder="Search by name, number or message" value={search} onChange={event => setSearch(event.target.value)} /></header>
+        <input type="search" aria-label="Search conversations" placeholder="Search by name, number or message" value={search} onChange={event => setSearch(event.target.value)} />
+        <div className="inbox-filters" role="group" aria-label="Conversation filter">
+          <button type="button" aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>All</button>
+          <button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>Unread{unreadChats > 0 && ` ${unreadChats}`}</button>
+        </div>
+      </header>
       <ul>{filtered?.map(chat => {
-        const unread = Boolean(chat.latestIncomingId && chat.latestIncomingId !== seen[chat.contact]);
+        const count = chat.unreadCount ?? 0;
+        const unread = count > 0;
         return <li key={chat.contact}>
         <Link href={'/inbox?contact=' + encodeURIComponent(chat.contact)} scroll={false} aria-current={contact === chat.contact ? 'true' : undefined} className={unread ? 'unread' : undefined}>
           <span className="avatar" aria-hidden="true">{initials(chat.contactName || chat.contact).slice(0, 2)}</span>
           <span className="conversation-preview"><span className="conversation-summary"><span className="conversation-name">{chat.contactName || chat.contact}{unread && <span className="sr-only">, unread</span>}</span>
-            <time dateTime={chat.createdAt}>{activityLabel(chat.createdAt)}</time></span><small>{chat.body}</small></span>
+            <time dateTime={chat.createdAt}>{activityLabel(chat.createdAt)}</time></span>
+            <span className="conversation-summary"><small>{chat.body}</small>
+              {unread && <span className="unread-count" aria-label={`${count} unread messages`}>{count > 99 ? '99+' : count}</span>}
+            </span></span>
         </Link>
       </li>;
       })}</ul>
       {refreshError && <p className="error list-status" role="alert">{refreshError}</p>}
       {!refreshError && (!chats ? <Loader label="Loading conversations…" /> :
-        !filtered?.length && <p className="muted list-status" role="status">{search ? 'No matching conversations.' : 'No conversations yet.'}</p>)}
+        !filtered?.length && <p className="muted list-status" role="status">{search ? 'No matching conversations.' : unreadOnly ? 'No unread conversations.' : 'No conversations yet.'}</p>)}
     </aside>
     {contact ? <section className="chat" aria-label="Conversation">
       <header>
         <Link className="back-link" href="/inbox">Back to inbox</Link>
         <span className="avatar chat-avatar" aria-hidden="true">{initials(selected?.contactName || contact)}</span>
         <div><h2>{selected?.contactName || contact}</h2>{selected?.contactName && <small>{contact}</small>}</div>
+        <button type="button" className="secondary chat-search-toggle" aria-expanded={searchOpen}
+          onClick={() => setChatSearch(searchOpen ? undefined : { contact, value: '' })}>
+          {searchOpen ? 'Close search' : 'Search chat'}
+        </button>
+        {searchOpen && <input className="chat-search-input" type="search" aria-label="Search messages in this chat"
+          autoFocus maxLength={100} placeholder="Search messages or filenames"
+          value={chatSearch.value} onChange={event => setChatSearch({ contact, value: event.target.value })} />}
       </header>
       <div className="messages" ref={viewport}>
-        {!threadLoaded && !refreshError && <Loader label="Loading conversation…" />}
-        {threadLoaded && !messages.length && <p className="muted">No messages available.</p>}
-        {messages.map((message, index) => {
+        {term ? (result?.error ? <p className="error" role="alert">{result.error}</p> :
+          !result ? <Loader label="Searching messages…" /> :
+            <p className="search-results" role="status">{visibleMessages.length === 100 ? 'Showing the 100 most recent matches' :
+              visibleMessages.length ? `${visibleMessages.length} matching ${visibleMessages.length === 1 ? 'message' : 'messages'}` : 'No matching messages.'}</p>)
+          : !threadLoaded && !refreshError ? <Loader label="Loading conversation…" /> :
+            threadLoaded && !messages.length && <p className="muted">No messages available.</p>}
+        {visibleMessages.map((message, index) => {
           const timestamp = new Date(message.createdAt);
-          const isNewDay = index === 0 || timestamp.toDateString() !== new Date(messages[index - 1].createdAt).toDateString();
+          const isNewDay = index === 0 || timestamp.toDateString() !== new Date(visibleMessages[index - 1].createdAt).toDateString();
           return <div className="message-row" key={message.id}>
             {isNewDay && <div className="message-date">{timestamp.toDateString() === new Date().toDateString() ? 'Today' : dateFormat.format(timestamp)}</div>}
             <article className={message.incoming ? 'incoming' : 'outgoing'}>
+              {message.replyTo && <QuotePreview message={message.replyTo} contactName={selected?.contactName} />}
               {message.attachment ? <IncomingMedia id={message.id} attachment={message.attachment} body={message.body} /> :
                 message.audioAvailable || (message.incoming && message.body === '[audio]')
                 ? <VoiceMessage id={message.id} available={message.audioAvailable} />
                 : <div>{message.body}</div>}
-              <small>{[message.sender?.name, timeFormat.format(timestamp), !message.incoming && message.status].filter(Boolean).join(' · ')}</small>
+              <div className="message-meta">
+                <small>{[message.sender?.name, timeFormat.format(timestamp)].filter(Boolean).join(' · ')}</small>
+                {!message.incoming && <span className={`delivery-state delivery-state--${message.status}`}>{deliveryLabels[message.status] ?? message.status}</span>}
+                {canReply && message.whatsappId && message.status !== 'failed' && <button type="button" className="message-reply"
+                  disabled={sending || recording} onClick={() => chooseQuote(message)}>Reply</button>}
+              </div>
             </article>
           </div>;
         })}
       </div>
       <form className="composer" onSubmit={send}>
+        {quoted && <div className="composer-quote">
+          <QuotePreview message={quoted} contactName={selected?.contactName} />
+          <button type="button" className="secondary" disabled={sending} onClick={() => chooseQuote()}>Remove quote</button>
+        </div>}
         <div className="composer-fields">
           {picked ? <div className="attachment-preview">
             <div><strong>{picked.recorded ? 'Voice recording' : picked.file.name}</strong><small>{(picked.file.size / 1_000_000).toFixed(2)} MB</small></div>
             <button type="button" className="secondary" disabled={sending} onClick={() => setAttachment(undefined)}>Remove</button>
             <AttachmentPreview key={picked.id} file={picked.file} />
-          </div> : <label><span className="sr-only">Reply</span><textarea placeholder="Write a reply…" rows={1} value={reply} maxLength={4096} disabled={!canReply || sending || recording} onChange={event => setDraft({ contact, text: event.target.value })} /></label>}
+          </div> : <label><span className="sr-only">Reply</span><textarea ref={replyInput} placeholder="Write a reply…" rows={1} value={reply} maxLength={4096} disabled={!canReply || sending || recording} onChange={event => setDraft({ contact, text: event.target.value })} /></label>}
           {!picked && <div className="composer-tools"><label className="attachment-picker">
             <input className="sr-only" type="file" disabled={!canReply || sending || recording}
               accept={Object.keys(attachmentMimes).map(ext => '.' + ext).join(',')} onChange={event => {
