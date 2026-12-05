@@ -296,7 +296,9 @@ function Inbox() {
             <span className="conversation-summary"><small>{chat.body}</small>
               {unread && <span className="unread-count" aria-label={`${count} unread messages`}>{count > 99 ? '99+' : count}</span>}
             </span>
-            {(chat.resolvedAt || chat.assignedToName) && <small>{[chat.assignedToName, chat.resolvedAt && 'Resolved'].filter(Boolean).join(' · ')}</small>}
+            {(chat.resolvedAt || chat.assignedToName) && <small className="conversation-assignment">
+              {[chat.assignedToName && `Assigned to ${chat.assignedToName}`, chat.resolvedAt && 'Resolved'].filter(Boolean).join(' · ')}
+            </small>}
           </span>
         </Link>
       </li>;
