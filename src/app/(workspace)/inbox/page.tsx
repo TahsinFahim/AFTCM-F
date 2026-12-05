@@ -170,8 +170,9 @@ function Inbox() {
   const selected = activeThread?.chat;
   const lastIncomingAt = selected?.latestIncomingAt ?? latestIncoming?.createdAt;
   const replyWindowOpen = Boolean(lastIncomingAt && Date.now() - Date.parse(lastIncomingAt) < 86_400_000);
-  const canReply = Boolean(verified && selected && user && replyWindowOpen && !selected.resolvedAt &&
+  const replyAllowed = Boolean(selected && user && replyWindowOpen && !selected.resolvedAt &&
     (user.admin || selected.assignedToId === user.id));
+  const canReply = verified && replyAllowed;
   const counts = conversations?.page.counts;
   const unreadChats = counts?.unread ?? 0;
   const assignedUnreadChats = counts?.assignedUnread ?? 0;
@@ -574,8 +575,8 @@ function Inbox() {
                     </span>
                   </> : deliveryLabels[message.status] ?? message.status}
                 </span>}
-                {canReply && message.whatsappId && message.status !== 'failed' && <button type="button" className="message-reply"
-                  disabled={sending || recording} onClick={() => chooseQuote(message)}>Reply</button>}
+                {replyAllowed && message.whatsappId && message.status !== 'failed' && <button type="button" className="message-reply"
+                  disabled={!canReply || sending || recording} onClick={() => chooseQuote(message)}>Reply</button>}
               </div>
             </article>
           </div>;
