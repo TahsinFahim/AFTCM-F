@@ -124,7 +124,9 @@ small, .muted { color: var(--muted); }
 .message-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: .35rem .55rem; margin-top: .3rem; }
 .message-meta small { margin-top: 0; }
 .delivery-state { color: var(--muted); font-size: .74rem; }
-.delivery-state--read { color: var(--accent); font-weight: 650; }
+.delivery-state--read { color: #087ed7; }
+.delivery-ticks { display: inline-flex; align-items: center; line-height: 1; font-size: .87rem; font-weight: 700; }
+.delivery-ticks span + span { margin-inline-start: -.33em; }
 .delivery-state--failed { color: #a32d25; font-weight: 650; }
 .message-reply { margin-left: auto; padding: .2rem .35rem; background: transparent; color: var(--accent); font-size: .75rem; }
 .quote-preview { display: grid; gap: .18rem; min-width: 0; padding: .4rem .55rem; margin-bottom: .35rem; border-left: 3px solid var(--accent); border-radius: .35rem; background: #edf4ef; font-size: .8rem; }
@@ -250,7 +252,7 @@ button.workflow-assign::after { content: ""; flex: 0 0 .38rem; height: .38rem; m
 .messages article, .messages .outgoing { border: 1px solid #0000000a; border-radius: .95rem; }
 .messages article { max-width: min(83%, 37rem); padding: .45rem .85rem; font-size: .94rem; line-height: 1.42; box-shadow: 0 1px 2px #151e3017; }
 .messages .outgoing { background: #dcfad6; }
-.message-meta { justify-content: flex-end; gap: .2rem .4rem; margin-top: .12rem; }
+.message-meta { justify-content: flex-end; align-items: center; gap: .2rem .35rem; margin-top: .12rem; }
 .composer { margin: .25rem .55rem 1.1rem; padding: .22rem; border: 1px solid #e0e5eb; border-radius: .75rem; background: #fafbfd; max-height: 44dvh; overflow: auto; }
 .composer textarea { background: white; border: 0; font-size: .9rem; }
 .composer-send { min-width: 2.75rem; min-height: 2.45rem; background: #008435; border-radius: .45rem; font-size: 1.15rem; padding: .4rem; }

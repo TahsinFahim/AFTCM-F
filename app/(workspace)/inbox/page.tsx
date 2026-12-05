@@ -420,7 +420,14 @@ function Inbox() {
                 : <div>{message.body}</div>}
               <div className="message-meta">
                 <small>{[message.sender?.name, timeFormat.format(timestamp)].filter(Boolean).join(' · ')}</small>
-                {!message.incoming && <span className={`delivery-state delivery-state--${message.status}`}>{deliveryLabels[message.status] ?? message.status}</span>}
+                {!message.incoming && <span className={`delivery-state delivery-state--${message.status}`} title={deliveryLabels[message.status] ?? message.status}>
+                  {message.status === 'sent' || message.status === 'delivered' || message.status === 'read' ? <>
+                    <span className="sr-only">{deliveryLabels[message.status]}</span>
+                    <span className="delivery-ticks" aria-hidden="true">
+                      <span>✓</span>{message.status !== 'sent' && <span>✓</span>}
+                    </span>
+                  </> : deliveryLabels[message.status] ?? message.status}
+                </span>}
                 {canReply && message.whatsappId && message.status !== 'failed' && <button type="button" className="message-reply"
                   disabled={sending || recording} onClick={() => chooseQuote(message)}>Reply</button>}
               </div>
