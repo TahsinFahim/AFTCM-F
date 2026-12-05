@@ -65,13 +65,13 @@ function AttachmentPreview({ file }: { file: File }) {
   return null;
 }
 
-function IncomingMedia({ id, attachment, body }: { id: string; attachment: Attachment; body: string }) {
+function MessageMedia({ id, attachment, caption }: { id: string; attachment: Attachment; caption?: string }) {
   const [failed, setFailed] = useState(false);
   const preview = useRef<HTMLDialogElement>(null);
   const url = '/inbox-api/messages/' + encodeURIComponent(id) + '/attachment';
   const { kind, filename, available } = attachment;
   const label = attachmentLabels[kind];
-  return <div className="incoming-media">
+  return <div className="message-media">
     {!available || failed ? <span role="status">{filename || label} unavailable</span> :
       kind === 'image' ? <>
         <button className="image-preview-trigger" type="button" aria-label="Open full-size image" aria-haspopup="dialog"
@@ -87,7 +87,7 @@ function IncomingMedia({ id, attachment, body }: { id: string; attachment: Attac
         </dialog>
       </> : kind === 'video' ? <video src={url} aria-label="Video shared in this conversation" controls preload="none" onError={() => setFailed(true)} /> :
         <a className="action-link" href={url} download={filename || 'Attachment'}>Download {filename || 'file'}</a>}
-    {body !== `[${kind}]` && <div>{body}</div>}
+    {caption && <div>{caption}</div>}
   </div>;
 }
 
@@ -286,7 +286,8 @@ function Inbox() {
             {isNewDay && <div className="message-date">{timestamp.toDateString() === new Date().toDateString() ? 'Today' : dateFormat.format(timestamp)}</div>}
             <article className={message.incoming ? 'incoming' : 'outgoing'}>
               {message.replyTo && <QuotePreview message={message.replyTo} contactName={selected?.contactName} />}
-              {message.attachment ? <IncomingMedia id={message.id} attachment={message.attachment} body={message.body} /> :
+              {message.attachment ? <MessageMedia id={message.id} attachment={message.attachment}
+                caption={message.incoming && message.body !== `[${message.attachment.kind}]` ? message.body : undefined} /> :
                 message.audioAvailable || (message.incoming && message.body === '[audio]')
                 ? <VoiceMessage id={message.id} available={message.audioAvailable} />
                 : <div>{message.body}</div>}
