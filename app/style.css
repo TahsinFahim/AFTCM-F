@@ -168,6 +168,13 @@ small, .muted { color: var(--muted); }
 .empty p { margin-top: .45rem; color: var(--muted); }
 .page { display: grid; gap: 1.15rem; max-width: 78rem; margin: 0 auto; padding: clamp(1rem, 3vw, 2.5rem); }
 .page-heading p { margin-top: .35rem; color: var(--muted); }
+.quick-reply-form, .quick-reply-list article { display: grid; gap: .8rem; padding: 1rem; background: white; border: 1px solid var(--line); border-radius: .75rem; }
+.quick-reply-form { max-width: 38rem; }
+.quick-reply-form button { justify-self: start; }
+.quick-reply-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .75rem; }
+.quick-reply-list article { align-content: start; overflow-wrap: anywhere; }
+.quick-reply-list code { color: var(--accent); }
+.quick-reply-list p { white-space: pre-wrap; }
 .panel { background: white; border: 1px solid var(--line); border-radius: .85rem; min-width: 0; }
 .panel-body, .panel-heading { padding: 1rem 1.2rem; }
 .panel-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem; border-bottom: 1px solid var(--line); }

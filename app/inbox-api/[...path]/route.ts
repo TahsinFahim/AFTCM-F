@@ -7,6 +7,7 @@ const methods: Record<string, readonly string[]> = {
   me: ['GET'],
   team: ['GET', 'POST'],
   reports: ['GET'],
+  'quick-replies': ['GET', 'POST'],
   chats: ['GET']
 };
 

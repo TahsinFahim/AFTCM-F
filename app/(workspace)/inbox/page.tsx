@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { type FormEvent, Suspense, useContext, useEffect, useRef, useState } from 'react';
-import { api, errorMessage, WorkspaceUser, type Chat } from '../../client';
+import { api, errorMessage, WorkspaceUser, type Chat, type QuickReply } from '../../client';
 import Loader from '../../loader';
 import VoiceRecorder, { maxAttachmentBytes } from './voice-recorder';
 import ChatWorkflowControls from './chat-workflow';
@@ -18,11 +18,6 @@ const deliveryLabels: Record<string, string> = {
 };
 const inboxFilters = ['Mine', 'Unassigned', 'All', 'Unread', 'Resolved', 'All Assigned'] as const;
 type InboxFilter = typeof inboxFilters[number];
-const quickReplies = [
-  { shortcut: '/order', label: 'Order details', text: 'Could you share your order number so I can look it up?' },
-  { shortcut: '/delivery', label: 'Delivery info', text: 'Could you share your delivery area so I can check the available options?' },
-  { shortcut: '/return', label: 'Return help', text: 'Could you share your order number and tell me what you’d like to return?' }
-];
 
 function avatarLetter(name?: string | null) {
   return Array.from(name?.trim() ?? '')[0]?.toLocaleUpperCase() ?? '?';
@@ -253,6 +248,16 @@ function Inbox() {
   }
 
   const quickRepliesDisabled = !canReply || sending || recording || Boolean(picked);
+  const [quickReplies, setQuickReplies] = useState<QuickReply[]>([]);
+  const [quickRepliesError, setQuickRepliesError] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api<QuickReply[]>('quick-replies', 'GET', undefined, controller.signal)
+      .then(setQuickReplies)
+      .catch(() => { if (!controller.signal.aborted) setQuickRepliesError(true); });
+    return () => controller.abort();
+  }, []);
 
   function insertQuickReply(value: string) {
     if (!value || quickRepliesDisabled) return;
@@ -438,9 +443,10 @@ function Inbox() {
       <form className="composer" onSubmit={send}>
         <div className="composer-heading">
           <span className="composer-mode"><span className="nav-mark mark-inbox" aria-hidden="true" />Reply</span>
-          <select aria-label="Quick replies" value="" disabled={quickRepliesDisabled} onChange={event => insertQuickReply(event.target.value)}>
-            <option value="">Quick Replies</option>
-            {quickReplies.map(item => <option key={item.label} value={item.text}>{item.label}</option>)}
+          <select aria-label="Quick replies" value="" disabled={quickRepliesDisabled || !quickReplies.length}
+            onChange={event => insertQuickReply(quickReplies.find(item => item.shortcut === event.target.value)?.body ?? '')}>
+            <option value="">{quickRepliesError ? 'Quick replies unavailable' : 'Quick Replies'}</option>
+            {quickReplies.map(item => <option key={item.shortcut} value={item.shortcut}>{item.shortcut} — {item.label}</option>)}
           </select>
         </div>
         {quoted && <div className="composer-quote">
@@ -475,7 +481,7 @@ function Inbox() {
                 onError={message => setSendError({ contact, message })}
                 onFile={(file, voice) => setAttachment({ contact, file, id: crypto.randomUUID(), recorded: true, voice })} />
               <div className="quick-reply-shortcuts" aria-label="Quick reply shortcuts">
-                {quickReplies.map(item => <button key={item.shortcut} type="button" disabled={quickRepliesDisabled} onClick={() => insertQuickReply(item.text)}>
+                {quickReplies.slice(0, 3).map(item => <button key={item.shortcut} type="button" disabled={quickRepliesDisabled} onClick={() => insertQuickReply(item.body)}>
                   <span>{item.shortcut}</span>{item.label}
                 </button>)}
               </div>

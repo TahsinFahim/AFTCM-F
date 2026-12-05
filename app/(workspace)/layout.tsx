@@ -10,7 +10,8 @@ const pages = [
   { href: '/inbox', label: 'Inbox', mark: 'inbox', admin: false },
   { href: '/users', label: 'Users', mark: 'users', admin: false },
   { href: '/team', label: 'Team', mark: 'team', admin: true },
-  { href: '/reports', label: 'Reports', mark: 'reports', admin: true }
+  { href: '/reports', label: 'Reports', mark: 'reports', admin: true },
+  { href: '/quick-replies', label: 'Quick Replies', mark: 'inbox', admin: true }
 ];
 
 export default function WorkspaceLayout({ children }: { children: ReactNode }) {
