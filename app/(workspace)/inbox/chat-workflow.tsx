@@ -1,16 +1,15 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, errorMessage, type Chat, type ChatWorkflow, type User } from '../../client';
 import Loader from '../../loader';
 
 type Action = 'claim' | 'assign' | 'resolve' | 'reopen';
 
-export default function ChatWorkflowControls({ chat, user, disabled, showAssignee, onChange, onRefresh }: {
+export default function ChatWorkflowControls({ chat, user, disabled, onChange, onRefresh }: {
   chat: Chat;
   user: User;
   disabled: boolean;
-  showAssignee: boolean;
   onChange: (workflow: ChatWorkflow) => void;
   onRefresh: () => void;
 }) {
@@ -18,7 +17,9 @@ export default function ChatWorkflowControls({ chat, user, disabled, showAssigne
   const [members, setMembers] = useState<User[]>();
   const [pending, setPending] = useState<Action>();
   const [error, setError] = useState('');
+  const assignmentDialog = useRef<HTMLDialogElement>(null);
   const canManage = user.admin || chat.assignedToId === user.id;
+  const assignee = chat.assignedToName || (chat.assignedToId === user.id ? user.name : chat.assignedToId ? 'Assigned' : 'Unassigned');
 
   useEffect(() => {
     if (!assigning) return;
@@ -36,7 +37,7 @@ export default function ChatWorkflowControls({ chat, user, disabled, showAssigne
     try {
       const state = await api<ChatWorkflow>(`chats/${encodeURIComponent(chat.contact)}/workflow`, 'PATCH', { action, assigneeId });
       onChange(state);
-      if (action === 'assign') setAssigning(false);
+      if (action === 'assign') assignmentDialog.current?.close();
     } catch (failure) {
       setError(errorMessage(failure));
       onRefresh();
@@ -53,14 +54,18 @@ export default function ChatWorkflowControls({ chat, user, disabled, showAssigne
 
   return <div className="workflow-controls">
     <div className="workflow-actions" aria-label="Conversation ownership">
-      {user.admin && <div className="workflow-field"><span>Assign to</span><button type="button" className="secondary workflow-assign" aria-expanded={assigning}
+      {user.admin && <div className="workflow-field"><span>Assign to</span><button type="button" className="workflow-assign" aria-haspopup="dialog" title={assignee}
         disabled={disabled || Boolean(pending)} onClick={() => {
           setError('');
           setMembers(undefined);
-          setAssigning(value => !value);
+          assignmentDialog.current?.showModal();
+          setAssigning(true);
         }}>
-        {assigning ? 'Close assignment' : showAssignee && chat.assignedToName ? chat.assignedToName : chat.assignedToId ? 'Reassign' : 'Assign'}
+        <span className="nav-mark mark-users" aria-hidden="true" /><span className="workflow-assignee">{assignee}</span>
       </button></div>}
+      {!user.admin && chat.assignedToId && <div className="workflow-field">
+        <span>Assign to</span><span className="workflow-assign"><span className="nav-mark mark-users" aria-hidden="true" /><span className="workflow-assignee">{assignee}</span></span>
+      </div>}
       {!user.admin && !chat.resolvedAt && !chat.assignedToId && <div className="workflow-field">
         <span>Assign to</span>{actionButton('claim', 'Assign to me')}
       </div>}
@@ -68,17 +73,32 @@ export default function ChatWorkflowControls({ chat, user, disabled, showAssigne
       {!chat.resolvedAt && canManage && actionButton('resolve', 'Resolve')}
       {chat.resolvedAt && (canManage || !chat.assignedToId) && actionButton('reopen', 'Reopen')}
     </div>
-    {assigning && (members ? <form className="workflow-actions" key={chat.assignedToId ?? ''} onSubmit={event => {
+    {user.admin && <dialog className="assignment-dialog" ref={assignmentDialog} aria-label="Assign conversation"
+      onCancel={event => { if (pending) event.preventDefault(); }}
+      onClose={() => { setAssigning(false); setError(''); }}>
+    <h2>{chat.assignedToId ? 'Reassign conversation' : 'Assign conversation'}</h2>
+    <p className="muted">Currently assigned to <strong>{assignee}</strong></p>
+    {assigning && members && <form id="assign-conversation" key={chat.assignedToId ?? ''} onSubmit={event => {
       event.preventDefault();
       const id = new FormData(event.currentTarget).get('assignee');
       void change('assign', typeof id === 'string' && id ? id : null);
     }}>
       <label>Team member<select name="assignee" defaultValue={chat.assignedToId ?? ''} disabled={disabled || Boolean(pending)}>
         <option value="">Unassigned</option>
+        {chat.assignedToId && !members.some(member => member.id === chat.assignedToId) &&
+          <option value={chat.assignedToId}>{assignee}</option>}
         {members.map(member => <option key={member.id} value={member.id}>{member.name} ({member.email})</option>)}
       </select></label>
-      <button disabled={disabled || Boolean(pending)}>{pending === 'assign' ? <Loader label="Saving…" variant="inline" /> : 'Save assignment'}</button>
-    </form> : !error && <Loader label="Loading team…" variant="inline" />)}
-    {error && <p className="error" role="alert">{error}</p>}
+    </form>}
+    {assigning && !members && !error && <Loader label="Loading team…" variant="inline" />}
+    {assigning && error && <p className="error" role="alert">{error}</p>}
+    <div className="assignment-dialog-actions">
+      <button type="button" className="secondary" disabled={Boolean(pending)} onClick={() => assignmentDialog.current?.close()}>Cancel</button>
+      <button type="submit" form="assign-conversation" disabled={!members || disabled || Boolean(pending)}>
+        {pending === 'assign' ? <Loader label="Saving…" variant="inline" /> : 'Save assignment'}
+      </button>
+    </div>
+    </dialog>}
+    {!assigning && error && <p className="error" role="alert">{error}</p>}
   </div>;
 }

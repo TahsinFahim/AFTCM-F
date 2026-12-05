@@ -225,11 +225,20 @@ tr:last-child td { border-bottom: 0; }
 .chat header { min-height: 4.65rem; padding: .5rem .75rem; grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto; }
 .chat-identity .contact-avatar { width: 3.15rem; height: 3.15rem; }
 .workflow-actions { gap: .65rem; align-items: end; }
-.workflow-assign { max-width: 10.5rem; overflow: hidden; }
+.workflow-assign { width: clamp(7rem, 12vw, 10.75rem); }
+.workflow-assignee { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .84rem; }
+.workflow-assign .nav-mark { flex: 0 0 1rem; }
 .workflow-field { display: grid; gap: .2rem; min-width: 0; font-size: .78rem; font-weight: 650; }
 .workflow-field :is(.status, .workflow-assign) { display: inline-flex; align-items: center; gap: .45rem; padding: .45rem .65rem; border: 1px solid #d6dde6; border-radius: .45rem; background: white; color: #151e30; }
 .workflow-field .status.active::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%; background: #008435; }
-.workflow-assign::after { content: "⌄"; margin-left: auto; }
+button.workflow-assign::after { content: ""; flex: 0 0 .38rem; height: .38rem; margin: -.2rem .15rem 0 auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.assignment-dialog { width: min(26rem, calc(100% - 2rem)); padding: 1.25rem; border: 1px solid #d6dde6; border-radius: .85rem; background: white; color: #172133; box-shadow: 0 20px 70px #151e303f; }
+.assignment-dialog[open] { display: grid; gap: .85rem; }
+.assignment-dialog::backdrop { background: #151e3066; }
+.assignment-dialog h2 { font-size: 1.2rem; }
+.assignment-dialog p { font-size: .88rem; }
+.assignment-dialog select { width: 100%; min-width: 0; padding: .6rem; border: 1px solid #d6dde6; border-radius: .45rem; background: white; color: inherit; font: inherit; }
+.assignment-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
 .workflow-actions > button { align-self: end; min-height: 2.15rem; }
 .workflow-actions .workflow-resolve { background: #008435; padding-inline: .9rem; }
 .workflow-resolve::before { content: "✓"; margin-right: .4rem; }

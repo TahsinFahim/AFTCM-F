@@ -389,7 +389,7 @@ function Inbox() {
         {searchOpen && <input className="chat-search-input" type="search" aria-label="Search messages in this chat"
           autoFocus maxLength={100} placeholder="Search messages or filenames"
           value={chatSearch.value} onChange={event => setChatSearch({ contact, value: event.target.value })} />}
-        {selected && user && <ChatWorkflowControls key={contact} chat={selected} user={user} disabled={sending || recording} showAssignee={showAllAssigned}
+        {selected && user && <ChatWorkflowControls key={contact} chat={selected} user={user} disabled={sending || recording}
           onRefresh={() => setWorkflowRefresh(value => value + 1)}
           onChange={state => {
             setChats(list => list?.flatMap(chat => chat.contact !== contact ? [chat] :
