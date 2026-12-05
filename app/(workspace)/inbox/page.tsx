@@ -125,7 +125,8 @@ function Inbox() {
   const threadLoaded = thread?.contact === contact;
   const messages = threadLoaded ? thread.messages : [];
   const latestIncoming = messages.findLast(message => message.incoming);
-  const showAllAssigned = Boolean(user?.admin && filter === 'All Assigned');
+  const isAdmin = Boolean(user?.admin);
+  const showAllAssigned = isAdmin && filter === 'All Assigned';
   const displayedChats = showAllAssigned ? assignedChats : chats;
   const selected = displayedChats?.find(chat => chat.contact === contact);
   const lastIncomingAt = selected?.latestIncomingAt ?? latestIncoming?.createdAt;
@@ -133,6 +134,7 @@ function Inbox() {
   const canReply = Boolean(selected && user && replyWindowOpen && !selected.resolvedAt &&
     (user.admin || selected.assignedToId === user.id));
   const unreadChats = chats?.filter(chat => !chat.resolvedAt && (chat.unreadCount ?? 0) > 0).length ?? 0;
+  const assignedUnreadCount = assignedChats?.reduce((total, chat) => total + (chat.unreadCount ?? 0), 0) ?? 0;
   const openChats = chats?.filter(chat => !chat.resolvedAt) ?? [];
   const filterCounts: Partial<Record<InboxFilter, number>> = {
     Mine: openChats.filter(chat => chat.assignedToId === user?.id).length,
@@ -187,7 +189,11 @@ function Inbox() {
         }
         const [list, assigned] = await Promise.all([
           api<Chat[]>('chats', 'GET', undefined, controller.signal),
-          showAllAssigned ? api<Chat[]>('chats?scope=assigned', 'GET', undefined, controller.signal) : Promise.resolve(undefined)
+          isAdmin ? api<Chat[]>('chats?scope=assigned', 'GET', undefined, controller.signal)
+            .catch(failure => {
+              if (showAllAssigned) throw failure;
+              return undefined;
+            }) : Promise.resolve(undefined)
         ]);
         if (controller.signal.aborted) return;
         setChats(list);
@@ -201,7 +207,7 @@ function Inbox() {
     }
     void refresh();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [contact, sending, workflowRefresh, showAllAssigned]);
+  }, [contact, sending, workflowRefresh, isAdmin, showAllAssigned]);
 
   useEffect(() => {
     if (!term) viewport.current?.scrollTo(0, viewport.current.scrollHeight);
@@ -324,6 +330,7 @@ function Inbox() {
         <div className="inbox-filters inbox-filters--secondary" role="group" aria-label="More conversation filters">
           {inboxFilters.slice(3).filter(name => name !== 'All Assigned' || user?.admin).map(name => <button key={name} type="button" aria-pressed={filter === name} onClick={() => setFilter(name)}>
             {name}{name === 'Unread' && unreadChats > 0 && ` (${unreadChats})`}
+            {name === 'All Assigned' && assignedUnreadCount > 0 && ` (${assignedUnreadCount})`}
           </button>)}
         </div>
       </header>
