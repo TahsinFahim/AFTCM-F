@@ -62,6 +62,12 @@ small, .muted { color: var(--muted); }
 .dashboard-main:has(.inbox) { display: flex; flex-direction: column; min-height: 0; }
 .inbox { display: grid; grid-template-columns: clamp(17rem, 32vw, 27rem) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1; min-height: 0; }
 .conversation-list { background: white; border-right: 1px solid var(--line); overflow: auto; }
+.inbox :is(.conversation-list, .messages) { scrollbar-width: thin; scrollbar-color: #aebeb6 transparent; }
+@supports selector(::-webkit-scrollbar) {
+  .inbox :is(.conversation-list, .messages) { scrollbar-width: auto; scrollbar-color: auto; }
+  .inbox :is(.conversation-list, .messages)::-webkit-scrollbar { width: 1px; height: 1px; }
+  .inbox :is(.conversation-list, .messages)::-webkit-scrollbar-thumb { background: #aebeb6; }
+}
 .conversation-list header { position: sticky; top: 0; z-index: 1; padding: 1rem 1rem .8rem; background: white; border-bottom: 1px solid var(--line); }
 .inbox-title { display: flex; align-items: center; gap: .65rem; color: var(--accent); }
 .inbox-title h1 { font-size: 1.45rem; color: #172133; }
