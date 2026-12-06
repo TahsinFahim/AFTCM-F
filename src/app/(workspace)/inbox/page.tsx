@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { type FormEvent, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { MessageEdit, type SavedEdit } from './_components/message-edit';
 import { api, errorMessage, WorkspaceUser, type Chat, type QuickReply } from '../../client';
 import Loader from '../../../components/loader';
 import { ChannelSelect, contactChannel, contactLabel } from '../../../components/channel-select';
@@ -16,7 +17,7 @@ import { pollWhileVisible } from './_hooks/poll-while-visible';
 
 type Attachment = { kind: 'image' | 'document' | 'video'; filename?: string | null; available: boolean; preview?: 'pdf' };
 type Quote = { id: string; incoming: boolean; body: string; contactName?: string | null; attachmentFilename?: string | null; sender?: { name: string } | null; nativeQuoteAvailable?: boolean };
-type Message = Quote & { status: string; createdAt: string; whatsappId?: string | null; audioAvailable?: boolean; attachment?: Attachment; replyTo?: Quote | null; attachmentBatchId?: string | null; senderId?: string | null };
+type Message = Quote & { status: string; createdAt: string; editedAt?: string | null; whatsappId?: string | null; audioAvailable?: boolean; attachment?: Attachment; replyTo?: Quote | null; attachmentBatchId?: string | null; senderId?: string | null };
 type AttachmentDraft = { contact: string; files: { id: string; file: File }[]; batchId?: string; recorded?: boolean; voice?: boolean };
 const maxAlbumImages = 10;
 const incomingAlbumWindow = 10_000;
@@ -161,6 +162,7 @@ function Inbox() {
   const [chatSearch, setChatSearch] = useState<{ contact: string; value: string }>();
   const [searchResult, setSearchResult] = useState<{ contact: string; term: string; page?: Page<Message>; error?: string }>();
   const [quote, setQuote] = useState<{ contact: string; message: Quote }>();
+  const [editing, setEditing] = useState<{ contact: string; message: Message }>();
   const [draft, setDraft] = useState({ contact: '', text: '' });
   const [attachment, setAttachment] = useState<AttachmentDraft>();
   const [recording, setRecording] = useState(false);
@@ -198,8 +200,9 @@ function Inbox() {
   const selectedLabel = contactLabel(contact, selected?.contactName);
   const lastIncomingAt = selected?.latestIncomingAt ?? latestIncoming?.createdAt;
   const replyWindowOpen = Boolean(lastIncomingAt && Date.now() - Date.parse(lastIncomingAt) < 86_400_000);
-  const replyAllowed = Boolean(selected && user && replyWindowOpen && !selected.resolvedAt &&
+  const canManageMessages = Boolean(selected && user && !selected.resolvedAt &&
     (user.admin || selected.assignedToId === user.id));
+  const replyAllowed = canManageMessages && replyWindowOpen;
   const canReply = verified && replyAllowed;
   const counts = conversationPage?.counts;
   const unreadChats = counts?.unread ?? 0;
@@ -313,7 +316,24 @@ function Inbox() {
       }
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [contact, term]);
+  }, [contact, term, workflowRefresh]);
+
+  function applyEdit(edit: SavedEdit) {
+    const updatePage = (page: Page<Message>) => ({
+      ...page,
+      items: page.items.map(message => {
+        if (message.id === edit.id) return { ...message, ...edit };
+        if (message.replyTo?.id === edit.id) return { ...message, replyTo: { ...message.replyTo, body: edit.body } };
+        return message;
+      })
+    });
+    threadCache.current.delete(contact);
+    setThread(current => current?.chat.contact === contact ? { ...current, ...updatePage(current) } : current);
+    setOlderMessages(current => current?.contact === contact ? { ...current, page: updatePage(current.page) } : current);
+    setQuote(current => current?.contact === contact && current.message.id === edit.id
+      ? { ...current, message: { ...current.message, body: edit.body } } : current);
+    setWorkflowRefresh(value => value + 1);
+  }
 
   useEffect(() => {
     if (!verified || !contact || !incomingId || !selected?.unreadCount || term) return;
@@ -628,6 +648,11 @@ function Inbox() {
                     </span>
                   </> : deliveryLabels[status] ?? status}
                 </span>}
+                {message.editedAt && <small title="Edited only in this inbox">Edited</small>}
+                {verified && canManageMessages && !message.incoming && user?.id && message.senderId === user.id && !message.attachment &&
+                  !message.audioAvailable && ['accepted', 'sent', 'delivered', 'read'].includes(message.status) &&
+                  <button type="button" className="message-reply" aria-haspopup="dialog"
+                    onClick={() => setEditing({ contact, message })}>Edit</button>}
                 {replyAllowed && message.status !== 'failed' && message.status !== 'pending' &&
                   (selectedChannel !== 'WhatsApp' || message.whatsappId) && <button type="button" className="message-reply"
                   disabled={!canReply || sending || recording} onClick={() => chooseQuote(message)}>Reply</button>}
@@ -636,6 +661,8 @@ function Inbox() {
           </div>;
         })}
       </div>
+      {editing?.contact === contact && <MessageEdit key={editing.message.id} contact={contact} message={editing.message}
+        limit={replyLimit} onClose={() => setEditing(undefined)} onSaved={applyEdit} />}
       <form className="composer" onSubmit={send}>
         {quoted && <div className="composer-quote">
           <div>
