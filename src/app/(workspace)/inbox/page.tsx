@@ -15,7 +15,7 @@ import PdfPreview from './_components/pdf-preview';
 import { pollWhileVisible } from './_hooks/poll-while-visible';
 
 type Attachment = { kind: 'image' | 'document' | 'video'; filename?: string | null; available: boolean; preview?: 'pdf' };
-type Quote = { id: string; incoming: boolean; body: string; contactName?: string | null; attachmentFilename?: string | null; sender?: { name: string } | null };
+type Quote = { id: string; incoming: boolean; body: string; contactName?: string | null; attachmentFilename?: string | null; sender?: { name: string } | null; nativeQuoteAvailable?: boolean };
 type Message = Quote & { status: string; createdAt: string; whatsappId?: string | null; audioAvailable?: boolean; attachment?: Attachment; replyTo?: Quote | null; attachmentBatchId?: string | null; senderId?: string | null };
 type AttachmentDraft = { contact: string; files: { id: string; file: File }[]; batchId?: string; recorded?: boolean; voice?: boolean };
 const maxAlbumImages = 10;
@@ -628,7 +628,8 @@ function Inbox() {
                     </span>
                   </> : deliveryLabels[status] ?? status}
                 </span>}
-                {selectedChannel === 'WhatsApp' && replyAllowed && message.whatsappId && message.status !== 'failed' && <button type="button" className="message-reply"
+                {replyAllowed && message.status !== 'failed' && message.status !== 'pending' &&
+                  (selectedChannel !== 'WhatsApp' || message.whatsappId) && <button type="button" className="message-reply"
                   disabled={!canReply || sending || recording} onClick={() => chooseQuote(message)}>Reply</button>}
               </div>
             </article>
@@ -637,7 +638,11 @@ function Inbox() {
       </div>
       <form className="composer" onSubmit={send}>
         {quoted && <div className="composer-quote">
-          <QuotePreview message={quoted} contactName={selected?.contactName} />
+          <div>
+            <QuotePreview message={quoted} contactName={selected?.contactName} />
+            {(selectedChannel === 'Instagram' || (selectedChannel === 'Messenger' && !quoted.nativeQuoteAvailable)) &&
+              <small className="muted">Quote visible in this inbox</small>}
+          </div>
           <button type="button" className="secondary" disabled={sending} onClick={() => chooseQuote()}>Remove quote</button>
         </div>}
         <div className="composer-body">
