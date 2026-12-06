@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { type FormEvent, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, errorMessage, WorkspaceUser, type Chat, type QuickReply } from '../../client';
 import Loader from '../../../components/loader';
-import { ChannelSelect, contactLabel, isMessengerContact } from '../../../components/channel-select';
+import { ChannelSelect, contactChannel, contactLabel } from '../../../components/channel-select';
 import ChannelBadge from '../../../components/channel-badge';
 import VoiceRecorder from './_components/voice-recorder';
 import AttachmentPicker from './_components/attachment-picker';
@@ -193,8 +193,8 @@ function Inbox() {
   const filtered = conversationPage ? mergePages(moreChats?.items ?? [], conversationPage.items, chat => chat.contact)
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.contact.localeCompare(a.contact)) : undefined;
   const selected = activeThread?.chat;
-  const messenger = isMessengerContact(contact);
-  const replyLimit = messenger ? 2000 : 4096;
+  const selectedChannel = contactChannel(contact);
+  const replyLimit = selectedChannel === 'Instagram' ? 1000 : selectedChannel === 'Messenger' ? 2000 : 4096;
   const selectedLabel = contactLabel(contact, selected?.contactName);
   const lastIncomingAt = selected?.latestIncomingAt ?? latestIncoming?.createdAt;
   const replyWindowOpen = Boolean(lastIncomingAt && Date.now() - Date.parse(lastIncomingAt) < 86_400_000);
@@ -449,7 +449,7 @@ function Inbox() {
           const result = await api<{ status: string }>('chats/' + encodeURIComponent(contact) + '/attachment', 'POST', payload);
           if (result.status === 'failed') {
             remaining[0] = { id: crypto.randomUUID(), file };
-            throw new Error(`${messenger ? 'Messenger' : 'WhatsApp'} could not send this file. You can try again.`);
+            throw new Error(`${selectedChannel} could not send this file. You can try again.`);
           }
           remaining.shift();
         }
@@ -473,7 +473,7 @@ function Inbox() {
       if (result.status === 'failed') {
         pendingReply.current = null;
         setWorkflowRefresh(value => value + 1);
-        setSendError({ contact, message: 'Messenger rejected this reply. Check the Page connection and try again.' });
+        setSendError({ contact, message: `${selectedChannel} rejected this reply. Check the account connection and try again.` });
         return;
       }
       pendingReply.current = null;
@@ -506,7 +506,7 @@ function Inbox() {
         const count = chat.unreadCount ?? 0;
         const unread = count > 0;
         const chatLabel = contactLabel(chat.contact, chat.contactName);
-        const channelName = isMessengerContact(chat.contact) ? 'Messenger' : 'WhatsApp';
+        const channelName = contactChannel(chat.contact);
         return <li key={chat.contact}>
           <Link href={'/inbox?contact=' + encodeURIComponent(chat.contact)} scroll={false} aria-current={contact === chat.contact ? 'true' : undefined} className={unread ? 'unread' : undefined}
             onNavigate={() => {
@@ -540,7 +540,7 @@ function Inbox() {
           <span className="avatar contact-avatar" aria-hidden="true">{avatarLetter(selectedLabel)}</span>
           <div className="chat-contact">
             <h2>{selectedLabel}</h2>
-            {messenger ? <small>Messenger</small> : <div className="chat-phone">
+            {selectedChannel !== 'WhatsApp' ? <small>{selectedChannel}</small> : <div className="chat-phone">
               {selected?.contactName && <small>{/^\d+$/.test(contact) ? '+' + contact : contact}</small>}
               <button type="button" className="chat-copy" aria-label="Copy contact number" title="Copy contact number"
                 onClick={async () => {
@@ -628,7 +628,7 @@ function Inbox() {
                     </span>
                   </> : deliveryLabels[status] ?? status}
                 </span>}
-                {!messenger && replyAllowed && message.whatsappId && message.status !== 'failed' && <button type="button" className="message-reply"
+                {selectedChannel === 'WhatsApp' && replyAllowed && message.whatsappId && message.status !== 'failed' && <button type="button" className="message-reply"
                   disabled={!canReply || sending || recording} onClick={() => chooseQuote(message)}>Reply</button>}
               </div>
             </article>
@@ -651,7 +651,7 @@ function Inbox() {
               </div> : <AttachmentPreview key={picked.files[0].id} file={picked.files[0].file} />}
             </div> : <label><span className="sr-only">Reply</span><textarea ref={replyInput} placeholder={selected?.contactName ? `Type a message to ${selected.contactName}…` : 'Write a reply…'} rows={2} value={reply} maxLength={replyLimit} disabled={!canReply || sending || recording} onChange={event => setDraft({ contact, text: event.target.value })} /></label>}
             {!picked && <div className="composer-tools">
-              <AttachmentPicker disabled={!canReply || sending || recording} maxImages={maxAlbumImages}
+              {selectedChannel !== 'Instagram' && <><AttachmentPicker disabled={!canReply || sending || recording} maxImages={maxAlbumImages}
                 onError={message => setSendError({ contact, message })}
                 onFiles={files => {
                   setSendError({ contact, message: '' });
@@ -660,7 +660,7 @@ function Inbox() {
                 }} />
               <VoiceRecorder key={contact} disabled={!canReply || sending} onBusy={setRecording}
                 onError={message => setSendError({ contact, message })}
-                onFile={(file, voice) => setAttachment({ contact, files: [{ file, id: crypto.randomUUID() }], recorded: true, voice })} />
+                onFile={(file, voice) => setAttachment({ contact, files: [{ file, id: crypto.randomUUID() }], recorded: true, voice })} /></>}
               <select className="composer-quick-replies" aria-label="Quick replies" value="" disabled={quickRepliesDisabled || !quickReplies.length}
                 onChange={event => insertQuickReply(quickReplies.find(item => item.shortcut === event.target.value)?.body ?? '')}>
                 <option value="">{quickRepliesError ? 'Quick replies unavailable' : 'Quick Replies'}</option>
