@@ -19,7 +19,7 @@ async function proxy(request: Request, context: RouteContext<'/inbox-api/[...pat
   const isMedia = path.length === 3 && resource === 'messages' && validId && (action === 'audio' || action === 'attachment');
   const isAttachment = path.length === 3 && resource === 'chats' && validId && action === 'attachment';
   const isSeen = path.length === 3 && resource === 'chats' && validId && action === 'seen';
-  const isChatPatch = path.length === 3 && resource === 'chats' && validId && (action === 'workflow' || action === 'edit');
+  const isChatPatch = path.length === 3 && resource === 'chats' && validId && ['workflow', 'edit', 'reaction'].includes(action);
   const isOpen = path.length === 3 && resource === 'chats' && validId && action === 'open';
   const allowedMethods = isMedia ? ['GET'] : isChatPatch ? ['PATCH'] : isAttachment || isSeen || isOpen ? ['POST'] : path.length === 1 && Object.hasOwn(methods, resource)
     ? methods[resource]

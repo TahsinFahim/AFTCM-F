@@ -296,6 +296,13 @@ button.workflow-assign::after { content: ""; flex: 0 0 .38rem; height: .38rem; m
 .assignment-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
 .message-edit-dialog form { display: grid; gap: .75rem; }
 .message-edit-dialog textarea { width: 100%; resize: vertical; }
+.inbox-reaction-badge { display: inline-flex; gap: .2rem; padding: .1rem .4rem; border: 1px solid #dce3ec; border-radius: 1rem; background: white; font-size: .8rem; }
+.inbox-reaction-picker { max-width: 100%; }
+.inbox-reaction-picker summary { cursor: pointer; list-style: none; font-size: 1rem; }
+.inbox-reaction-picker summary::-webkit-details-marker { display: none; }
+.inbox-reaction-options { display: flex; flex-wrap: wrap; gap: .15rem; padding: .25rem; border: 1px solid #dce3ec; border-radius: .85rem; background: white; }
+.inbox-reaction-options button { border: 0; border-radius: .45rem; padding: .2rem .35rem; background: transparent; color: #172133; }
+.inbox-reaction-options button:hover, .inbox-reaction-options button[aria-pressed=true] { background: #e8f0ff; }
 .workflow-actions > button { align-self: end; min-height: 2.15rem; }
 .workflow-actions .workflow-resolve { background: #008435; padding-inline: .9rem; }
 .workflow-resolve::before { content: "✓"; margin-right: .4rem; }

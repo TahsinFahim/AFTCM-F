@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { type FormEvent, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MessageEdit, type SavedEdit } from './_components/message-edit';
+import { MessageReactions } from './_components/message-reactions';
 import { api, errorMessage, WorkspaceUser, type Chat, type QuickReply } from '../../client';
 import Loader from '../../../components/loader';
 import { ChannelSelect, contactChannel, contactLabel } from '../../../components/channel-select';
@@ -17,7 +18,7 @@ import { pollWhileVisible } from './_hooks/poll-while-visible';
 
 type Attachment = { kind: 'image' | 'document' | 'video'; filename?: string | null; available: boolean; preview?: 'pdf' };
 type Quote = { id: string; incoming: boolean; body: string; contactName?: string | null; attachmentFilename?: string | null; sender?: { name: string } | null; nativeQuoteAvailable?: boolean };
-type Message = Quote & { status: string; createdAt: string; editedAt?: string | null; whatsappId?: string | null; audioAvailable?: boolean; attachment?: Attachment; replyTo?: Quote | null; attachmentBatchId?: string | null; senderId?: string | null };
+type Message = Quote & { status: string; createdAt: string; editedAt?: string | null; whatsappId?: string | null; audioAvailable?: boolean; attachment?: Attachment; replyTo?: Quote | null; attachmentBatchId?: string | null; senderId?: string | null; messengerEditVersion?: number | null; messengerPageReaction?: string | null; messengerCustomerReaction?: string | null };
 type AttachmentDraft = { contact: string; files: { id: string; file: File }[]; batchId?: string; recorded?: boolean; voice?: boolean };
 const maxAlbumImages = 10;
 const incomingAlbumWindow = 10_000;
@@ -335,6 +336,18 @@ function Inbox() {
     setWorkflowRefresh(value => value + 1);
   }
 
+  function applyReaction(id: string, emoji: string | null) {
+    const update = (items: Message[]) => items.map(message => message.id === id
+      ? { ...message, messengerPageReaction: emoji } : message);
+    threadCache.current.delete(contact);
+    setThread(current => current?.chat.contact === contact ? { ...current, items: update(current.items) } : current);
+    setOlderMessages(current => current?.contact === contact
+      ? { ...current, page: { ...current.page, items: update(current.page.items) } } : current);
+    setSearchResult(current => current?.contact === contact && current.page
+      ? { ...current, page: { ...current.page, items: update(current.page.items) } } : current);
+    setWorkflowRefresh(value => value + 1);
+  }
+
   useEffect(() => {
     if (!verified || !contact || !incomingId || !selected?.unreadCount || term) return;
     function markSeen() {
@@ -648,7 +661,12 @@ function Inbox() {
                     </span>
                   </> : deliveryLabels[status] ?? status}
                 </span>}
-                {message.editedAt && <small title="Edited only in this inbox">Edited</small>}
+                {message.editedAt && <small title={message.messengerEditVersion != null && message.incoming
+                  ? 'Edited on Messenger' : 'Message was edited'}>Edited</small>}
+                {selectedChannel === 'Messenger' && <MessageReactions key={message.id} contact={contact} id={message.id}
+                  page={message.messengerPageReaction} customer={message.messengerCustomerReaction}
+                  enabled={canReply && Boolean(message.nativeQuoteAvailable) && ['received', 'sent', 'delivered', 'read'].includes(message.status)}
+                  onUpdate={applyReaction} />}
                 {verified && canManageMessages && !message.incoming && user?.id && message.senderId === user.id && !message.attachment &&
                   !message.audioAvailable && ['accepted', 'sent', 'delivered', 'read'].includes(message.status) &&
                   <button type="button" className="message-reply" aria-haspopup="dialog"
