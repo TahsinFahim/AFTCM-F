@@ -628,7 +628,7 @@ function Inbox() {
                     </span>
                   </> : deliveryLabels[status] ?? status}
                 </span>}
-                {replyAllowed && message.whatsappId && message.status !== 'failed' && <button type="button" className="message-reply"
+                {!messenger && replyAllowed && message.whatsappId && message.status !== 'failed' && <button type="button" className="message-reply"
                   disabled={!canReply || sending || recording} onClick={() => chooseQuote(message)}>Reply</button>}
               </div>
             </article>

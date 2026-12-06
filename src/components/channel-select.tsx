@@ -7,7 +7,7 @@ export function contactLabel(contact: string, name?: string | null) {
 }
 
 export function ChannelSelect({ value, onChange }: { value?: string; onChange?: (channel: string) => void }) {
-  return <select aria-label="Channel" name="channel" value={value} onChange={event => onChange?.(event.target.value)}>
+  return <select className="channel-select" aria-label="Channel" name="channel" value={value} onChange={event => onChange?.(event.target.value)}>
     <option value="all">All channels</option>
     <option value="whatsapp">WhatsApp</option>
     <option value="messenger">Messenger</option>
